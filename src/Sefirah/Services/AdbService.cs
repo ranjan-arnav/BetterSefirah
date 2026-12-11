@@ -27,7 +27,8 @@ public class AdbService(
 
     private static readonly string DEFAULT = "Default".GetLocalizedResource();
 
-    private const string SefirahAndroidPackageId = "com.castle.sefirah";
+    // The local build installs next to the official app under its own ID.
+    private static readonly string[] SefirahAndroidPackageIds = ["com.castle.sefirah.local", "com.castle.sefirah"];
     private const string WorkerNiceName = "sefirah_worker";
 
     public AdbClient AdbClient => adbClient;
@@ -335,7 +336,7 @@ public class AdbService(
 
                 // adb shell cat /storage/emulated/0/Android/data/com.castle.sefirah/files/device_info.txt
                 // Get the Android ID from the device_info.txt file since we can't directly access the android id of the App 
-                await adbClient.ExecuteShellCommandAsync(deviceData, "cat /storage/emulated/0/Android/data/com.castle.sefirah/files/device_info.txt", androidIdReceiver);
+                await adbClient.ExecuteShellCommandAsync(deviceData, string.Join(" || ", SefirahAndroidPackageIds.Select(id => $"cat /storage/emulated/0/Android/data/{id}/files/device_info.txt 2>/dev/null")), androidIdReceiver);
                 var id = androidIdReceiver.ToString().Trim();
                 if (!string.IsNullOrEmpty(id))
                 {
@@ -913,19 +914,22 @@ public class AdbService(
 
         try
         {
-            var receiver = new ConsoleOutputReceiver();
-            await adbClient.ExecuteShellCommandAsync(
-                device.DeviceData,
-                $"appops get {SefirahAndroidPackageId} RECEIVE_SENSITIVE_NOTIFICATIONS",
-                receiver);
+            foreach (var packageId in SefirahAndroidPackageIds)
+            {
+                var receiver = new ConsoleOutputReceiver();
+                await adbClient.ExecuteShellCommandAsync(
+                    device.DeviceData,
+                    $"appops get {packageId} RECEIVE_SENSITIVE_NOTIFICATIONS",
+                    receiver);
 
-            if (receiver.ToString().Contains("allow", StringComparison.OrdinalIgnoreCase))
-                return;
+                if (receiver.ToString().Contains("allow", StringComparison.OrdinalIgnoreCase))
+                    continue;
 
-            logger.Info($"Granting RECEIVE_SENSITIVE_NOTIFICATIONS on {device.Serial}");
-            await adbClient.ExecuteShellCommandAsync(
-                device.DeviceData,
-                $"appops set {SefirahAndroidPackageId} RECEIVE_SENSITIVE_NOTIFICATIONS allow");
+                logger.Info($"Granting RECEIVE_SENSITIVE_NOTIFICATIONS on {device.Serial}");
+                await adbClient.ExecuteShellCommandAsync(
+                    device.DeviceData,
+                    $"appops set {packageId} RECEIVE_SENSITIVE_NOTIFICATIONS allow");
+            }
         }
         catch (Exception ex)
         {
