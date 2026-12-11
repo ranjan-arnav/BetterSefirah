@@ -76,6 +76,20 @@ patch("Services/NetworkService.MobileRelay.cs", ("            logger.Debug($\"{k
                 if (name == "Mute") call.ToggleMuteCommand.Execute(null); else call.EndCallCommand.Execute(null);
             });
         }
+        // Test hook: the dialer.
+        if (Environment.GetEnvironmentVariable("CALL_LOG") + ".dial" is var dial && System.IO.File.Exists(dial))
+        {
+            var number = System.IO.File.ReadAllText(dial);
+            System.IO.File.Delete(dial);
+            App.MainWindow.DispatcherQueue.TryEnqueue(() =>
+            {
+                var page = Ioc.Default.GetRequiredService<Sefirah.ViewModels.CallsPageViewModel>();
+                System.IO.File.AppendAllText(Environment.GetEnvironmentVariable("CALL_LOG")!, $"DIALER|{page.ShowDialer}|{page.ShowCallingUnsupportedPanel}\\n");
+                page.PhoneNumber = number;
+                _ = page.DialAsync();
+                _ = page.DialAsync();
+            });
+        }
         // Test hook: the reconnect button.
         if (Environment.GetEnvironmentVariable("CALL_LOG") + ".refresh" is var refresh && System.IO.File.Exists(refresh))
         {

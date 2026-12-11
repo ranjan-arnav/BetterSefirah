@@ -122,6 +122,10 @@ async def call_windows():
         s = len(events()); await p.say(call("InProgress", "") | {"isOutgoing": True, "callerName": "Maa"}); await expect(r"WINDOW\|Maa\|.*", s); await p.say(call("Ended", "")); await expect("CLOSED", s); print("PASS so does one without a number, with the name from the phone app")
         s = len(events()); wo = wa | {"callId": "app_x2", "callState": "InProgress", "isVideo": False, "isOutgoing": True, "isConnecting": True}
         await p.say(wo); await p.say(wo | {"isConnecting": False}); await expect(r"WINDOW\|Papa 👨\|.*", s); await expect(r"STATUS\|Talking\|0:0\d", s); await p.say(wo | {"callState": "Ended"}); await expect("CLOSED", s); print("PASS and a WhatsApp call made from the phone")
+        dial = T/"calls.log.dial"; s = len(events()); dial.write_text(N); a = await p.wait("CallAction"); assert (a["actionType"], a["phoneNumber"]) == ("Dial", N), a; assert "DIALER|True|False" in events()[s:], events()[s:]
+        await p.say({"type": "DialResult", "status": "Started"}); await p.say(out); await expect(r"WINDOW\|Maa\|.*", s); await p.say(call("Ended", N)); await expect("CLOSED", s); assert not [m for m in p.got if m["type"] == "CallAction"]; print("PASS dialing on the PC makes the phone call, once however often it is clicked")
+        await asyncio.sleep(3); s = len(events()); dial.write_text(N); await p.wait("CallAction"); await p.say({"type": "DialResult", "status": "NotAllowed"}); await expect(r"SHOW\|MissedCall\|The call wasn't made\|On your phone, .*Call notifier\.\|", s)
+        s = len(events()); dial.write_text(N); await p.wait("CallAction"); await expect(r"SHOW\|MissedCall\|The call wasn't made\|Your phone didn't answer\. .*\|", s, 12); print("PASS a call the phone can't make says why")
         s, _, _ = await answer(p, wa); await p.say(wa | {"callState": "InProgress"}); await expect(r"WINDOW\|.*", s)
     await asyncio.sleep(2)
     async with Phone() as p:
