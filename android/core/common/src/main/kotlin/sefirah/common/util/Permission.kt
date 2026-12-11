@@ -27,6 +27,7 @@ data class PermissionStates(
     val contactsGranted: Boolean = false,
     val phoneStateGranted: Boolean = false,
     val callLogsGranted: Boolean = false,
+    val photosGranted: Boolean = false,
 )
 
 fun checkNotificationPermission(
@@ -108,6 +109,18 @@ fun checkStoragePermission(
         granted
     }
 }
+
+/** What to ask for to show photos on the desktop. */
+fun photoPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+        arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+/** One is enough. On Android 14 and later, the user may allow only some photos. */
+fun canReadPhotos(context: Context): Boolean = checkStoragePermission(context) ||
+    photoPermissions().any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
 fun openAppSettings(context: Context) {
     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {

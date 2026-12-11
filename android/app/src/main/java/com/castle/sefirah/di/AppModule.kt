@@ -32,6 +32,7 @@ import sefirah.media.RemotePlaybackFeature
 import sefirah.network.NetworkManagerImpl
 import sefirah.network.SocketFactoryImpl
 import sefirah.notification.NotificationFeature
+import sefirah.photos.PhotosFeature
 import sefirah.playsound.PlaySoundFeature
 import sefirah.status.RemoteDeviceStatusFeature
 import sefirah.storage.SftpFeature
@@ -92,6 +93,10 @@ internal abstract class AppModule {
     @Binds
     @IntoSet
     abstract fun bindRemoteStatusFeature(feature: RemoteDeviceStatusFeature): Feature
+
+    @Binds
+    @IntoSet
+    abstract fun bindPhotosFeature(feature: PhotosFeature): Feature
 
     @Binds
     @IntoSet

@@ -82,6 +82,7 @@ import sefirah.network.extensions.updateNotification
 import sefirah.network.extensions.showPairingVerificationNotification
 import sefirah.network.util.SslHelper
 import sefirah.notification.NotificationFeature
+import sefirah.photos.PhotosFeature
 import sefirah.playsound.PlaySoundFeature
 import sefirah.status.DeviceControlHandler
 import sefirah.status.RemoteDeviceStatusFeature
@@ -113,6 +114,8 @@ class NetworkService : Service() {
     @Inject lateinit var preferencesRepository: PreferencesRepository
 
     @Inject lateinit var smsFeature: SmsFeature
+
+    @Inject lateinit var photosFeature: PhotosFeature
 
     @Inject lateinit var actionFeature: ActionFeature
 

@@ -16,4 +16,5 @@ data class DevicePreferences(
     val mediaPlayerControl: Boolean = false,
     val remoteStorage: Boolean = false,
     val playSound: Boolean = false,
+    val photoSync: Boolean = false,
 )

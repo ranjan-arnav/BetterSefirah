@@ -24,6 +24,8 @@ import sefirah.domain.model.NotificationInfoType
 import sefirah.domain.model.NotificationReply
 import sefirah.domain.model.PairMessage
 import sefirah.domain.model.PairedDevice
+import sefirah.domain.model.PhotoListRequest
+import sefirah.domain.model.PhotoRequest
 import sefirah.domain.model.PlaySound
 import sefirah.domain.model.PlaybackInfo
 import sefirah.domain.model.RequestApplicationList
@@ -65,6 +67,8 @@ suspend fun NetworkService.handleMessage(device: BaseRemoteDevice, message: Sock
                 is ClipboardTransfer -> fileTransferService.receiveClipboard(device.deviceId, message)
                 is RingerModeState -> deviceControlHandler.handleRingerMode(message)
                 is DndState -> deviceControlHandler.handleDndStatus(message)
+                is PhotoListRequest -> photosFeature.sendList(device.deviceId)
+                is PhotoRequest -> photosFeature.sendPart(device.deviceId, message)
                 is MessagesRequest -> smsFeature.handleMessagesRequest(device.deviceId, message)
                 is ConversationsRequest -> smsFeature.handleConversationsRequest(device.deviceId, message)
                 is SmsAttachmentRequest -> smsFeature.handleAttachmentRequest(device.deviceId, message)

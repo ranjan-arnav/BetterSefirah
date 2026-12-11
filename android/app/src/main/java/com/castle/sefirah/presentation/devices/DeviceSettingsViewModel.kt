@@ -20,6 +20,7 @@ import sefirah.clipboard.ClipboardAccessibilityService
 import sefirah.worker.ShizukuHelper
 import sefirah.common.util.PermissionStates
 import sefirah.common.util.checkNotificationPermission
+import sefirah.common.util.canReadPhotos
 import sefirah.common.util.checkStoragePermission
 import sefirah.common.util.isAccessibilityServiceEnabled
 import sefirah.common.util.isCallLogsPermissionGranted
@@ -82,6 +83,7 @@ class DeviceSettingsViewModel @Inject constructor(
             smsPermissionGranted = smsPermissionGranted(context),
             phoneStateGranted = phoneStatePermissionGranted(context),
             callLogsGranted = isCallLogsPermissionGranted(context),
+            photosGranted = canReadPhotos(context),
         )
         _permissionStates.value = newStates
     }
@@ -229,6 +231,13 @@ class DeviceSettingsViewModel @Inject constructor(
     fun saveRemoteStorageSettings(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.saveRemoteStorageSettingsForDevice(deviceId, enabled)
+            featureManager.onPreferencesChanged(deviceId)
+        }
+    }
+
+    fun savePhotoSyncSettings(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.savePhotoSyncSettingsForDevice(deviceId, enabled)
             featureManager.onPreferencesChanged(deviceId)
         }
     }

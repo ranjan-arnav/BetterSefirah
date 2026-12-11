@@ -47,7 +47,20 @@ enum class AudioInfoType {
 enum class CallState {
     Ringing,
     InProgress,
-    MissedCall
+}
+
+enum class PhotoListStatus {
+    Available,
+    /** Switched off for this desktop. */
+    Off,
+    NoPermission
+}
+
+enum class PhotoVersion {
+    Thumbnail,
+    /** Large enough to fill a screen. */
+    Preview,
+    Original
 }
 
 enum class CallLogType {

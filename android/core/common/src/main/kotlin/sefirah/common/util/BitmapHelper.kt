@@ -1,5 +1,9 @@
 package sefirah.common.util
 
+import java.nio.ByteBuffer
+import kotlin.math.sqrt
+import android.os.Build
+import android.graphics.ImageDecoder
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -18,6 +22,48 @@ fun bitmapToBase64(bitmap: Bitmap): String {
     bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
     val byteArray = outputStream.toByteArray()
     return Base64.encodeToString(byteArray, Base64.NO_WRAP)
+}
+
+/** About three seconds over Bluetooth, which manages 60 to 100 KB per second next to Wi-Fi and headphones. */
+const val BLUETOOTH_IMAGE_BYTES = 220 * 1024
+
+/** A JPEG small enough for Bluetooth. Text stays readable, and only pictures full of detail lose more than a little. */
+fun shrinkImageForBluetooth(image: ByteArray): ByteArray? =
+    shrinkImage(image, maxPixels = 2_000_000, quality = 75)?.takeIf { it.size <= BLUETOOTH_IMAGE_BYTES }
+        ?: shrinkImage(image, maxPixels = 2_000_000, quality = 55)?.takeIf { it.size <= BLUETOOTH_IMAGE_BYTES }
+        ?: shrinkImage(image, maxPixels = 1_200_000, quality = 55)
+
+/**
+ * A JPEG of [image] that is at most [maxSize] pixels wide and high, and [maxPixels] in total, the right way up.
+ * Null if it isn't an image.
+ */
+fun shrinkImage(image: ByteArray, maxSize: Int = Int.MAX_VALUE, maxPixels: Int = Int.MAX_VALUE, quality: Int = 85): ByteArray? = try {
+    val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image))) { decoder, info, _ ->
+            val scale = minOf(
+                1f, maxSize.toFloat() / maxOf(info.size.width, info.size.height),
+                sqrt(maxPixels.toFloat() / (info.size.width.toFloat() * info.size.height))
+            )
+            decoder.setTargetSize(
+                (info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1)
+            )
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    } else {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(image, 0, image.size, bounds)
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > maxSize ||
+                bounds.outWidth.toLong() * bounds.outHeight / (inSampleSize * inSampleSize) > maxPixels
+            ) inSampleSize *= 2
+        }
+        BitmapFactory.decodeByteArray(image, 0, image.size, options)
+    }
+    ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
+} catch (e: Exception) {
+    Log.e("BitmapHelper", "Error shrinking image", e)
+    null
 }
 
 fun drawableToBitmap(drawable: Drawable): Bitmap {

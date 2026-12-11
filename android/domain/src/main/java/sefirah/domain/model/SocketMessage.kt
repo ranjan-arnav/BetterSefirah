@@ -97,7 +97,61 @@ data class RingerModeState(
 data class CallInfo(
     val callState: CallState,
     val phoneNumber: String,
-    val contactInfo: ContactInfo? = null
+) : SocketMessage()
+
+/** An image from a [ClipboardInfo] has arrived. */
+@Serializable
+@SerialName("ClipboardReceived")
+data object ClipboardReceived : SocketMessage()
+
+/** Desktop asks for a [PhotoList]. */
+@Serializable
+@SerialName("PhotoListRequest")
+data object PhotoListRequest : SocketMessage()
+
+/** The latest photos, newest first. */
+@Serializable
+@SerialName("PhotoList")
+data class PhotoList(
+    val photos: List<PhotoInfo> = emptyList(),
+    val status: PhotoListStatus = PhotoListStatus.Available
+) : SocketMessage()
+
+/** @property added and [modified] in seconds since 1970 */
+@Serializable
+data class PhotoInfo(
+    val id: Long,
+    val name: String,
+    val mimeType: String,
+    val added: Long,
+    val modified: Long,
+    val size: Long
+)
+
+/** There are new photos, or some are gone. */
+@Serializable
+@SerialName("PhotosChanged")
+data object PhotosChanged : SocketMessage()
+
+/** Desktop asks for up to [length] bytes of a photo from the list. */
+@Serializable
+@SerialName("PhotoRequest")
+data class PhotoRequest(
+    val id: Long,
+    val version: PhotoVersion,
+    val offset: Long = 0,
+    val length: Int
+) : SocketMessage()
+
+/** Part of a photo in Base64. A [total] of 0 means that it can't be read. */
+@Serializable
+@SerialName("PhotoData")
+data class PhotoData(
+    val id: Long,
+    val version: PhotoVersion,
+    val offset: Long,
+    val total: Long = 0,
+    val data: String = ""
 ) : SocketMessage()
 
 @Serializable

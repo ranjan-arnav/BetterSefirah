@@ -56,6 +56,8 @@ interface PreferencesRepository {
     suspend fun saveNotificationSyncSettingsForDevice(deviceId: String, notificationSync: Boolean)
     fun readNotificationSyncSettingsForDevice(deviceId: String): Flow<Boolean>
 
+    suspend fun savePhotoSyncSettingsForDevice(deviceId: String, photoSync: Boolean)
+
     suspend fun saveCallStateSyncSettingsForDevice(deviceId: String, callStateSync: Boolean)
     fun readCallStateSyncSettingsForDevice(deviceId: String): Flow<Boolean>
 

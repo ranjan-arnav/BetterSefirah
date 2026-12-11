@@ -192,6 +192,10 @@ class PreferencesRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun savePhotoSyncSettingsForDevice(deviceId: String, photoSync: Boolean) {
+        devicePhotoSyncKey(deviceId).update(photoSync)
+    }
+
     override suspend fun saveCallStateSyncSettingsForDevice(deviceId: String, callStateSync: Boolean) {
         deviceCallStateSyncKey(deviceId).update(callStateSync)
     }
@@ -308,6 +312,7 @@ class PreferencesRepositoryImpl @Inject constructor(
                 mediaPlayerControl = preferences[deviceMediaPlayerControlKey(deviceId)] != false,
                 remoteStorage = preferences[deviceRemoteStorageKey(deviceId)] == true,
                 playSound = preferences[devicePlaySoundKey(deviceId)] != false,
+                photoSync = preferences[devicePhotoSyncKey(deviceId)] != false,
             )
         }
     }
@@ -341,6 +346,7 @@ class PreferencesRepositoryImpl @Inject constructor(
         fun deviceRemoteVolumeControlKey(deviceId: String) = booleanPreferencesKey("remoteVolumeControl_$deviceId")
         fun deviceMediaPlayerControlKey(deviceId: String) = booleanPreferencesKey("mediaPlayerControl_$deviceId")
         fun deviceRemoteStorageKey(deviceId: String) = booleanPreferencesKey("remoteStorage_$deviceId")
+        fun devicePhotoSyncKey(deviceId: String) = booleanPreferencesKey("photoSync_$deviceId")
         fun devicePlaySoundKey(deviceId: String) = booleanPreferencesKey("playSound_$deviceId")
     }
 }

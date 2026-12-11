@@ -59,6 +59,7 @@ import com.castle.sefirah.presentation.settings.components.TextPreferenceWidget
 import sefirah.common.R
 import sefirah.common.util.isNotificationListenerEnabled
 import sefirah.common.util.openAppSettings
+import sefirah.common.util.photoPermissions
 import sefirah.domain.model.PairedDevice
 import sefirah.common.util.base64ToBitmap
 import sefirah.network.RelaySettings
@@ -123,6 +124,11 @@ fun DeviceSettingsScreen(
 
         val callLogPermissionRequester = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestPermission(),
+            onResult = { viewModel.updatePermissionStates() }
+        )
+
+        val photoPermissionRequester = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestMultiplePermissions(),
             onResult = { viewModel.updatePermissionStates() }
         )
 
@@ -204,6 +210,21 @@ fun DeviceSettingsScreen(
                     onCheckedChanged = { checked ->
                         viewModel.saveImageClipboardSettings(checked)
                     },
+                    viewModel = viewModel
+                )
+            }
+
+            item {
+                SwitchPermissionPrefWidget(
+                    title = stringResource(R.string.photo_sync_preference),
+                    subtitle = stringResource(R.string.photo_sync_subtitle),
+                    checkedIcon = ImageVector.vectorResource(R.drawable.ic_photo_camera),
+                    uncheckedIcon = ImageVector.vectorResource(R.drawable.ic_photo_camera),
+                    granted = permissionStates.photosGranted,
+                    checked = preferences.photoSync && permissionStates.photosGranted,
+                    permission = photoPermissions().first(),
+                    onRequest = { photoPermissionRequester.launch(photoPermissions()) },
+                    onCheckedChanged = { viewModel.savePhotoSyncSettings(it) },
                     viewModel = viewModel
                 )
             }
