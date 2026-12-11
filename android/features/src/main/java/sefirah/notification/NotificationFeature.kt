@@ -13,6 +13,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.text.SpannableString
 import android.util.Log
+import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import androidx.core.os.bundleOf
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +43,11 @@ class NotificationFeature @Inject constructor(
     private val networkManager: NetworkManager,
 ) : Feature(deviceManager), NotificationCallback {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // One at a time, so that a removal can't overtake its notification, nor an old text the latest one.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    /** Drawing and compressing an icon takes longer than everything else about a notification. */
+    private val appIcons = LruCache<String, String>(64)
     private var isListenerConnected : Boolean = false
 
     private lateinit var listener: NotificationListenerService
@@ -96,8 +101,10 @@ class NotificationFeature @Inject constructor(
             infoType = NotificationInfoType.Removed,
             tag = notification.tag,
         )
-        enabledDevices.forEach { deviceId ->
-            networkManager.sendMessage(deviceId, removeNotificationMessage)
+        scope.launch {
+            enabledDevices.forEach { deviceId ->
+                networkManager.sendMessage(deviceId, removeNotificationMessage)
+            }
         }
     }
 
@@ -218,7 +225,7 @@ class NotificationFeature @Inject constructor(
 
         scope.launch {
             // Get app icon
-            val appIcon = try {
+            val appIcon = appIcons.get(packageName) ?: try {
                 val appIconDrawable = packageManager.getApplicationIcon(packageName)
                 if (appIconDrawable is BitmapDrawable) {
                     val appIconBitmap = appIconDrawable.bitmap
@@ -231,13 +238,13 @@ class NotificationFeature @Inject constructor(
             } catch (e: Exception) {
                 e.printStackTrace()
                 null
-            }
+            }?.also { appIcons.put(packageName, it) }
 
             val notificationKey = sbn.key
 
             // Get the notification large icon
             val largeIcon = notification.getLargeIcon()?.let { icon ->
-                icon.loadDrawable(context)?.let { drawableToBase64(it) }
+                icon.loadDrawable(context)?.let { drawableToBase64(it, LARGE_ICON_SIZE) }
             }
 
             // Get picture (if available)
@@ -327,5 +334,6 @@ class NotificationFeature @Inject constructor(
 
     companion object {
         const val TAG = "NotificationFeature"
+        private const val LARGE_ICON_SIZE = 256
     }
 }
