@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Sefirah.Data.Models;
+using Sefirah.Services;
 using Windows.Storage.Streams;
 
 namespace Sefirah.ViewModels;
@@ -109,8 +110,8 @@ public sealed partial class CallSessionViewModel : BaseViewModel, IDisposable
 
         InitializeTimer();
 
-        CanToggleHold = PhoneCall.Status is CallingPhoneCallStatus.Talking or CallingPhoneCallStatus.Held;
-        CanToggleMute = PhoneCall.Status is CallingPhoneCallStatus.Talking or CallingPhoneCallStatus.Held;
+        CanToggleHold = PhoneCall.CanHold && PhoneCall.Status is (CallingPhoneCallStatus.Talking or CallingPhoneCallStatus.Held);
+        CanToggleMute = PhoneCall.CanMute && PhoneCall.Status is (CallingPhoneCallStatus.Talking or CallingPhoneCallStatus.Held);
         IsHoldActive = PhoneCall.Status is CallingPhoneCallStatus.Held;
     }
 
@@ -123,6 +124,7 @@ public sealed partial class CallSessionViewModel : BaseViewModel, IDisposable
 
         AudioRouteButtonText = PhoneCall.AudioDevice switch
         {
+            _ when PhoneCall is RemotePhoneCall => "CallAudioOnPhone".GetLocalizedResource(),
             CallingPhoneCallAudioDevice.RemoteDevice => "CallAudioRouteToPc".GetLocalizedResource(),
             CallingPhoneCallAudioDevice.LocalDevice => "CallAudioRouteToPhone".GetLocalizedResource(),
             _ => "CallAudioRouteToPhone".GetLocalizedResource(),

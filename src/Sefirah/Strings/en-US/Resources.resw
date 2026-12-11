@@ -875,6 +875,9 @@ input text %pwd%</value>
   <data name="CallIncomingVideo" xml:space="preserve">
     <value>Incoming video call</value>
   </data>
+  <data name="CallAudioOnPhone" xml:space="preserve">
+    <value>Audio is on your phone</value>
+  </data>
   <data name="CallPhoneNotConnected" xml:space="preserve">
     <value>Your phone isn't connected</value>
   </data>

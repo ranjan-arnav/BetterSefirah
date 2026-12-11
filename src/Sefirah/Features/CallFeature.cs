@@ -1,14 +1,19 @@
+using System.Collections.Concurrent;
 using CommunityToolkit.WinUI;
 using Sefirah.Data.AppDatabase.Repository;
 using Sefirah.Data.Models;
+using Sefirah.Helpers;
+using Sefirah.Services;
 using Sefirah.ViewModels;
 using Sefirah.Views.WindowViews;
+using Windows.Storage.Streams;
 
 namespace Sefirah.Features;
 
 public class CallFeature(
     IPlatformNotificationHandler platformNotificationHandler,
     IPhoneLineService phoneLineService,
+    ISessionManager sessionManager,
     CallLogRepository callLogRepository,
     ContactRepository contactRepository,
     IDeviceManager deviceManager,
@@ -23,35 +28,104 @@ public class CallFeature(
     public Task InitializeAsync()
     {
         phoneLineService.CallStateChanged += OnPhoneLineCallStateChanged;
+        sessionManager.ConnectionStatusChanged += OnConnectionStatusChanged;
         return Task.CompletedTask;
     }
 
+    // A route change takes a few seconds, and the phone reports its calls again right after it.
+    private static readonly TimeSpan ReconnectTime = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ReportTime = TimeSpan.FromSeconds(8);
+
+    /// <summary>App calls have no phone number. Their IDs come from the phone and start with this.</summary>
+    private const string AppCallPrefix = "app_";
+
+    /// <summary>Calls answered from this PC, which get a call window, by notification tag.</summary>
+    private readonly ConcurrentDictionary<string, RemotePhoneCall?> answeredCalls = new();
+
+    // Longer than any carrier rings, for when the connection is lost before the phone reports the end.
+    private static readonly TimeSpan MaxRingTime = TimeSpan.FromMinutes(2);
+
+    // Windows announces a call over Bluetooth at about the same time as the phone does.
+    private static readonly TimeSpan WindowsCallGrace = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan WindowsCallAge = TimeSpan.FromSeconds(10);
+
+    /// <summary>When Windows last reported a call, by Bluetooth line.</summary>
+    private readonly ConcurrentDictionary<string, long> windowsCalls = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> callsShownByWindows = new();
+
+    /// <summary>Calls ringing on a phone by notification tag. The value tells a repeated call from the earlier one.</summary>
+    private readonly ConcurrentDictionary<string, object> ringingCalls = new();
+    private readonly ConcurrentDictionary<string, bool> declinedCalls = new();
+
     public async Task HandleCallInfoAsync(PairedDevice device, CallInfo callInfo)
     {
-        if (!string.IsNullOrEmpty(device.CallsTransportDeviceId)) return;
-
-        if (callInfo.CallState is CallState.InProgress)
-        {
-            var callTag = BuildCallTag(device.Id, callInfo.PhoneNumber);
-            await platformNotificationHandler.RemoveNotificationByTag(callTag);
-            return;
-        }
+        var callId = callInfo.CallId ?? callInfo.PhoneNumber;
+        var callTag = BuildCallTag(device.Id, callId);
+        ringingCalls.TryRemove(callTag, out _);
+        var declinedHere = declinedCalls.TryRemove(callTag, out _);
+        var shownByWindows = callsShownByWindows.TryRemove(callTag, out _);
 
         try
         {
-            var callTag = BuildCallTag(device.Id, callInfo.PhoneNumber);
+            if (shownByWindows && callInfo.CallState is not CallState.Ringing) return;
 
-            if (callInfo.ContactInfo is not null)
-                await contactRepository.SaveContactAsync(device.Id, callInfo.ContactInfo);
+            await UpdateAnsweredCallAsync(device, callId, callTag, callInfo);
 
-            var contact = contactRepository.GetContact(
-                device.Id,
-                callInfo.PhoneNumber,
-                callInfo.ContactInfo?.DisplayName);
+            if (callInfo.CallState is CallState.InProgress or CallState.Ended || (callInfo.CallState is CallState.MissedCall && declinedHere))
+            {
+                await platformNotificationHandler.RemoveNotificationByTag(callTag);
+                return;
+            }
 
-            var icon = contact.HasAvatar ? await contact.GetToastAvatarUriAsync() : null;
-            var title = callInfo.CallState is CallState.Ringing ? "CallIncoming".GetLocalizedResource() : "CallMissed".GetLocalizedResource();
-            await platformNotificationHandler.ShowCallNotification(title, contact.DisplayName, callTag, callInfo.CallState, icon);
+            var ringing = new object();
+            if (callInfo.CallState is CallState.Ringing)
+            {
+                ringingCalls[callTag] = ringing;
+
+                // Windows shows the call itself when its Bluetooth line works. The line can look ready long after the
+                // phone left or broke off, so go by whether Windows reports this call.
+                if (callInfo.CallId is null && !string.IsNullOrEmpty(device.CallsTransportDeviceId) && phoneLineService.LineStatus is CallingLineStatus.Ready)
+                {
+                    await Task.Delay(WindowsCallGrace);
+                    if (!IsRinging()) return;
+
+                    if (windowsCalls.TryGetValue(device.CallsTransportDeviceId, out var reportedAt) &&
+                        Environment.TickCount64 - reportedAt < WindowsCallAge.TotalMilliseconds)
+                    {
+                        ringingCalls.TryRemove(callTag, out _);
+                        callsShownByWindows[callTag] = true;
+                        return;
+                    }
+                }
+            }
+
+            var (caller, icon) = await GetCallerAsync(device.Id, callInfo);
+            var title = callInfo switch
+            {
+                { CallState: not CallState.Ringing } => "CallMissed".GetLocalizedResource(),
+                { IsVideo: true } => "CallIncomingVideo".GetLocalizedResource(),
+                _ => "CallIncoming".GetLocalizedResource(),
+            };
+            if (!string.IsNullOrEmpty(callInfo.AppName))
+                title = $"{callInfo.AppName} · {title}";
+
+            if (callInfo.CallState is not CallState.Ringing)
+            {
+                await platformNotificationHandler.ShowCallNotification(title, caller, callTag, callInfo.CallState, icon);
+                return;
+            }
+
+            // Answered or ended while the contact was loading.
+            if (!IsRinging()) return;
+
+            await platformNotificationHandler.ShowCallNotification(title, caller, callTag, callInfo.CallState, icon,
+                callInfo.CanControl ? (device.Id, callId) : null);
+
+            await Task.Delay(MaxRingTime);
+            if (IsRinging() && ringingCalls.TryRemove(callTag, out _))
+                await platformNotificationHandler.RemoveNotificationByTag(callTag);
+
+            bool IsRinging() => ringingCalls.TryGetValue(callTag, out var current) && ReferenceEquals(current, ringing);
         }
         catch (Exception ex)
         {
@@ -59,13 +133,122 @@ public class CallFeature(
         }
     }
 
-    private static string BuildCallTag(string deviceId, string phoneNumber) => $"call_{deviceId}_{phoneNumber}";
+    /// <summary>The call must be announced even when its contact or picture can't be loaded.</summary>
+    private async Task<(string Name, Uri? Icon)> GetCallerAsync(string deviceId, CallInfo callInfo)
+    {
+        if (callInfo.CallId is not null)
+        {
+            return (string.IsNullOrEmpty(callInfo.CallerName) ? "CallUnknownCaller".GetLocalizedResource() : callInfo.CallerName,
+                await ImageHelper.SaveToTemporaryFileFromBase64Async(callInfo.CallerPhoto));
+        }
+
+        if (string.IsNullOrEmpty(callInfo.PhoneNumber))
+            return ("CallUnknownCaller".GetLocalizedResource(), null);
+
+        var name = callInfo.ContactInfo?.DisplayName;
+        try
+        {
+            if (callInfo.ContactInfo is not null)
+                await contactRepository.SaveContactAsync(deviceId, callInfo.ContactInfo);
+
+            var contact = contactRepository.GetContact(deviceId, callInfo.PhoneNumber, name);
+            if (!string.IsNullOrEmpty(contact.DisplayName))
+                name = contact.DisplayName;
+
+            return (name ?? callInfo.PhoneNumber, contact.HasAvatar ? await contact.GetToastAvatarUriAsync() : null);
+        }
+        catch (Exception ex)
+        {
+            logger.Warn("Could not load the caller's contact", ex);
+            return (name ?? callInfo.PhoneNumber, null);
+        }
+    }
+
+    /// <summary>Opens, updates or closes the window of a call that was answered from this PC.</summary>
+    private async Task UpdateAnsweredCallAsync(PairedDevice device, string callId, string callTag, CallInfo callInfo)
+    {
+        if (callInfo.CallState is not CallState.InProgress)
+        {
+            // Still ringing, such as when the phone reports it again after a route change. The answer is on its way.
+            if (callInfo.CallState is CallState.Ringing && answeredCalls.TryGetValue(callTag, out var pending) && pending is null) return;
+
+            if (answeredCalls.TryRemove(callTag, out var ended))
+                ended?.MarkEnded();
+            return;
+        }
+
+        if (!answeredCalls.TryGetValue(callTag, out var call)) return;
+
+        if (call is not null)
+        {
+            call.Confirm(callInfo);
+            return;
+        }
+
+        call = new RemotePhoneCall(device, callTag, callInfo, action => ControlRemoteCallAsync(device.Id, callId, action));
+        answeredCalls[callTag] = call;
+        var (caller, icon) = await GetCallerAsync(device.Id, callInfo);
+        var avatar = icon is null ? null : RandomAccessStreamReference.CreateFromUri(icon);
+        await AddSessionAsync(call, () => Task.FromResult(callInfo.CallId is null && callInfo.PhoneNumber.Length > 0
+            ? contactRepository.GetContact(device.Id, callInfo.PhoneNumber, caller)
+            : new Contact(callInfo.PhoneNumber, caller, avatar is not null, avatar)));
+        // Ended while the window was opening.
+        if (call.Status is CallingPhoneCallStatus.Ended) call.MarkEnded();
+    }
+
+    private void OnConnectionStatusChanged(object? sender, PairedDevice device)
+    {
+        // The end of a call can't be missed for good. Either the phone says that it goes on, or its window closes.
+        foreach (var (callTag, call) in answeredCalls)
+        {
+            if (call?.Device.Id == device.Id)
+                _ = EndUnlessConfirmedAsync(callTag, call, device.IsConnected ? ReportTime : ReconnectTime);
+        }
+    }
+
+    private async Task EndUnlessConfirmedAsync(string callTag, RemotePhoneCall call, TimeSpan timeout)
+    {
+        var confirmation = call.Confirmation;
+        await Task.Delay(timeout);
+        if (!ReferenceEquals(confirmation, call.Confirmation) ||
+            !answeredCalls.TryRemove(KeyValuePair.Create<string, RemotePhoneCall?>(callTag, call)))
+            return;
+
+        logger.Info("Closing a call window because the phone no longer reports the call");
+        call.MarkEnded();
+    }
+
+    public async Task<bool> ControlRemoteCallAsync(string deviceId, string callId, CallActionType action)
+    {
+        var device = deviceManager.FindDeviceById(deviceId);
+        if (device is not { IsConnected: true })
+        {
+            logger.Warn($"Could not {action} the call because the phone is no longer connected");
+            await platformNotificationHandler.ShowCallNotification("CallPhoneNotConnected".GetLocalizedResource(),
+                "CallUseYourPhone".GetLocalizedResource(), BuildCallTag(deviceId, callId), CallState.MissedCall);
+            return false;
+        }
+
+        if (action is CallActionType.Decline)
+            declinedCalls[BuildCallTag(deviceId, callId)] = true;
+        else if (action is CallActionType.Answer)
+            answeredCalls[BuildCallTag(deviceId, callId)] = null;
+
+        var isAppCall = callId.StartsWith(AppCallPrefix, StringComparison.Ordinal);
+        device.SendMessage(new CallAction { PhoneNumber = isAppCall ? string.Empty : callId, CallId = isAppCall ? callId : null, ActionType = action });
+        return true;
+    }
+
+    private static string BuildCallTag(string deviceId, string callId) => $"call_{deviceId}_{callId}";
 
     private async void OnPhoneLineCallStateChanged(object? sender, IPhoneCall call)
     {
         var callId = call.CallId;
         try
         {
+            if (!string.IsNullOrEmpty(call.TransportDeviceId))
+                windowsCalls[call.TransportDeviceId] = Environment.TickCount64;
+
             switch (call.Status)
             {
                 case CallingPhoneCallStatus.Ended:
@@ -92,60 +275,7 @@ public class CallFeature(
                 }
 
                 default:
-                    await App.MainWindow.DispatcherQueue.EnqueueAsync(async () =>
-                    {
-                        try
-                        {
-                            if (PrimaryCall?.CallId == callId || SecondaryCall?.CallId == callId)
-                            {
-                                call.Dispose();
-                                return;
-                            }
-
-                            CallSessionViewModel? newSession = null;
-
-                            if (PrimaryCall is null)
-                            {
-                                var callerContact = await GetContactAsync(call);
-                                newSession = new CallSessionViewModel(call, callerContact);
-                                PrimaryCall = newSession;
-                            }
-                            else if (SecondaryCall is null)
-                            {
-                                var callerContact = await GetContactAsync(call);
-                                newSession = new CallSessionViewModel(call, callerContact);
-                                SecondaryCall = newSession;
-                            }
-                            else
-                            {
-                                // more than 2 calls isn't supported
-                                call.Dispose();
-                                return;
-                            }
-
-                            newSession.SessionEnded += OnSessionEnded;
-
-                            // Keep the currently active (non-held) call in the primary slot.
-                            // When a second call arrives and becomes active, promote it to primary.
-                            if (PrimaryCall is not null && SecondaryCall is not null
-                                && PrimaryCall.PhoneCall.Status is CallingPhoneCallStatus.Held
-                                && SecondaryCall.PhoneCall.Status is not CallingPhoneCallStatus.Held)
-                            {
-                                (PrimaryCall, SecondaryCall) = (SecondaryCall, PrimaryCall);
-                            }
-
-                            await platformNotificationHandler.RemoveNotificationsByTagAndGroup(callId, Constants.Notification.IncomingPhoneCallGroup);
-
-                            ActiveCallChanged?.Invoke(this, EventArgs.Empty);
-                            ActiveCallWindow ??= new CallWindow();
-                            UpdateActiveCallWindowSize();
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Error($"Failed to create call session for {callId}.", ex);
-                            call.Dispose();
-                        }
-                    });
+                    await AddSessionAsync(call, () => GetContactAsync(call));
                     break;
             }
         }
@@ -154,6 +284,74 @@ public class CallFeature(
             logger.Warn($"Failed to handle call state change for {callId}.", ex);
             call.Dispose();
         }
+    }
+
+    private async Task AddSessionAsync(IPhoneCall call, Func<Task<Contact>> getContact)
+    {
+        var callId = call.CallId;
+        await App.MainWindow.DispatcherQueue.EnqueueAsync(async () =>
+        {
+            try
+            {
+                if (PrimaryCall?.CallId == callId || SecondaryCall?.CallId == callId)
+                {
+                    call.Dispose();
+                    return;
+                }
+
+                CallSessionViewModel? newSession = null;
+
+                if (PrimaryCall is null)
+                {
+                    var callerContact = await getContact();
+                    newSession = new CallSessionViewModel(call, callerContact);
+                    PrimaryCall = newSession;
+                }
+                else if (SecondaryCall is null)
+                {
+                    var callerContact = await getContact();
+                    newSession = new CallSessionViewModel(call, callerContact);
+                    SecondaryCall = newSession;
+                }
+                else
+                {
+                    // more than 2 calls isn't supported
+                    call.Dispose();
+                    return;
+                }
+
+                newSession.SessionEnded += OnSessionEnded;
+
+                // Keep the currently active (non-held) call in the primary slot.
+                // When a second call arrives and becomes active, promote it to primary.
+                if (PrimaryCall is not null && SecondaryCall is not null
+                    && PrimaryCall.PhoneCall.Status is CallingPhoneCallStatus.Held
+                    && SecondaryCall.PhoneCall.Status is not CallingPhoneCallStatus.Held)
+                {
+                    (PrimaryCall, SecondaryCall) = (SecondaryCall, PrimaryCall);
+                }
+
+                await platformNotificationHandler.RemoveNotificationsByTagAndGroup(callId, Constants.Notification.IncomingPhoneCallGroup);
+
+                ActiveCallChanged?.Invoke(this, EventArgs.Empty);
+                if (ActiveCallWindow is null)
+                {
+                    var window = new CallWindow();
+                    // Closed by the user. The next call needs a new one.
+                    window.Closed += (_, _) =>
+                    {
+                        if (ReferenceEquals(ActiveCallWindow, window)) ActiveCallWindow = null;
+                    };
+                    ActiveCallWindow = window;
+                }
+                UpdateActiveCallWindowSize();
+            }
+            catch (Exception ex)
+            {
+                logger.Error($"Failed to create call session for {callId}.", ex);
+                call.Dispose();
+            }
+        });
     }
 
     private void OnSessionEnded(object? sender, EventArgs e)

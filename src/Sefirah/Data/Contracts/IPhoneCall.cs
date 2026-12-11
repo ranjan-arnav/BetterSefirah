@@ -12,6 +12,10 @@ public interface IPhoneCall : IDisposable
 
     bool IsMuted { get; }
 
+    bool CanHold => true;
+
+    bool CanMute => true;
+
     event EventHandler? AudioDeviceChanged;
 
     event EventHandler? StatusChanged;
