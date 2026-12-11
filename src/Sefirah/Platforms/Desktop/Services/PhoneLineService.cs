@@ -12,6 +12,11 @@ public sealed class PhoneLineService : IPhoneLineService
 
     public Task RefreshStateAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+    public Task<IReadOnlyList<(string TransportId, string Name)>> GetPairedBluetoothPhonesAsync() =>
+        Task.FromResult<IReadOnlyList<(string TransportId, string Name)>>([]);
+
+    public Task SelectBluetoothPhoneAsync(string transportId) => Task.CompletedTask;
+
     public Task DialAsync(string phoneNumber, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
 }

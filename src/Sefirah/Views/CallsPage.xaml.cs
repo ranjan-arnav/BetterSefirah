@@ -17,6 +17,7 @@ public sealed partial class CallsPage : Page
         InitializeComponent();
         ViewModel = Ioc.Default.GetRequiredService<CallsPageViewModel>();
         DataContext = ViewModel;
+        _showDialer = ViewModel.IsStandaloneCalling;
         Loaded += (_, _) =>
         {
             UpdatePaneLayout();

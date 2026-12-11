@@ -4,6 +4,7 @@ using Sefirah.Data.Models;
 using Sefirah.Platforms.Windows.Bluetooth;
 using Sefirah.Platforms.Windows.Utilities;
 using Windows.ApplicationModel.Calls;
+using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Radios;
 
@@ -15,7 +16,7 @@ public sealed class PhoneLineService(
     IDeviceManager deviceManager,
     DeviceRepository deviceRepository) : IPhoneLineService
 {
-    private const string ContainerIdKey = "System.Devices.ContainerId";
+    private const string PairedDeviceAddressKey = "System.Devices.Aep.DeviceAddress";
     private const string BluetoothDeviceAddressKey = "System.DeviceInterface.Bluetooth.DeviceAddress";
 
     private readonly ConcurrentDictionary<string, DeviceInformation> pltDeviceById = new();
@@ -23,10 +24,13 @@ public sealed class PhoneLineService(
 
     private DeviceWatcher? pltDeviceWatcher;
     private PhoneLineWatcher? phoneLineWatcher;
-    private CancellationTokenSource? refreshCts;
+    private readonly SemaphoreSlim refreshLock = new(1);
+    private bool initialized;
 
     private PairedDevice? ActiveDevice => deviceManager.ActiveDevice;
-    private string? ActiveTransportId => ActiveDevice?.CallsTransportDeviceId;
+    private string? StandaloneTransportId =>
+        ApplicationData.Current.LocalSettings.Values[Constants.LocalSettings.StandaloneBluetoothPhone] as string;
+    private string? ActiveTransportId => ActiveDevice is { } device ? device.CallsTransportDeviceId : StandaloneTransportId;
     private readonly bool supportsCallControl = CallingFeatureUtils.SupportsCallControlApis();
 
     public CallingLineStatus LineStatus { get; private set; } = CallingLineStatus.NotLinked;
@@ -82,7 +86,8 @@ public sealed class PhoneLineService(
         if (supportsCallControl)
             PhoneCallManager.CallStateChanged += OnCallStateChanged;
 
-        _ = RefreshStateAsync();
+        initialized = true;
+        await RefreshStateAsync();
     }
 
     private async Task StartPhoneLineWatcherAsync()
@@ -143,13 +148,14 @@ public sealed class PhoneLineService(
     {
         try
         {
+            var transportId = line.TransportDeviceId;
+            if (!ShouldHandleCalls(transportId)) return;
+
             var result = await line.GetAllActivePhoneCallsAsync();
             foreach (var activeCall in result.AllActivePhoneCalls)
             {
-                if (string.IsNullOrEmpty(line.TransportDeviceId))
-                    continue;
-
-                CallStateChanged?.Invoke(this, new PhoneCall(activeCall, line.TransportDeviceId));
+                if (ShouldHandleCalls(transportId))
+                    CallStateChanged?.Invoke(this, new PhoneCall(activeCall, transportId));
             }
         }
         catch (Exception ex)
@@ -166,16 +172,14 @@ public sealed class PhoneLineService(
         {
             try
             {
+                var transportId = line.TransportDeviceId;
+                if (!ShouldHandleCalls(transportId)) continue;
+
                 var result = await line.GetAllActivePhoneCallsAsync();
                 foreach (var activeCall in result.AllActivePhoneCalls)
                 {
-                    if (seenCallIds.Add(activeCall.CallId))
-                    {
-                        if (string.IsNullOrEmpty(line.TransportDeviceId))
-                            continue;
-
-                        CallStateChanged?.Invoke(this, new PhoneCall(activeCall, line.TransportDeviceId));
-                    }
+                    if (ShouldHandleCalls(transportId) && seenCallIds.Add(activeCall.CallId))
+                        CallStateChanged?.Invoke(this, new PhoneCall(activeCall, transportId));
                 }
             }
             catch (Exception ex)
@@ -185,15 +189,50 @@ public sealed class PhoneLineService(
         }
     }
 
+    private bool ShouldHandleCalls(string? transportId) =>
+        !string.IsNullOrEmpty(transportId) &&
+        (ActiveDevice is not null || string.Equals(transportId, StandaloneTransportId, StringComparison.OrdinalIgnoreCase));
+
+    public async Task<IReadOnlyList<(string TransportId, string Name)>> GetPairedBluetoothPhonesAsync()
+    {
+        var devices = await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true),
+            [PairedDeviceAddressKey], DeviceInformationKind.AssociationEndpoint);
+        var transports = await DeviceInformation.FindAllAsync(PhoneLineTransportDevice.GetDeviceSelector(), [BluetoothDeviceAddressKey]);
+
+        return (from device in devices
+                let address = device.Properties.TryGetValue(PairedDeviceAddressKey, out var value) ? value as string : null
+                where !string.IsNullOrWhiteSpace(address)
+                from transport in transports
+                where DoBluetoothCallingAddressesMatch(transport, address!) && !string.IsNullOrWhiteSpace(transport.Id)
+                let name = string.IsNullOrWhiteSpace(device.Name) ? transport.Name : device.Name
+                orderby name
+                select (transport.Id, name)).DistinctBy(phone => phone.Id).ToArray();
+    }
+
+    public async Task SelectBluetoothPhoneAsync(string transportId)
+    {
+        if (ActiveDevice is not null || string.IsNullOrWhiteSpace(transportId)) return;
+
+        if (!string.Equals(transportId, StandaloneTransportId, StringComparison.OrdinalIgnoreCase))
+        {
+            ApplicationData.Current.LocalSettings.Values[Constants.LocalSettings.StandaloneBluetoothPhone] = transportId;
+            SetLineStatus(CallingLineStatus.NotLinked);
+        }
+        await RefreshStateAsync();
+        if (supportsCallControl && FindLineByTransport(transportId) is { } line)
+            CheckActiveCalls(line);
+    }
+
     public async Task DialAsync(string phoneNumber, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(ActiveTransportId) || ActiveDevice is null)
+        var transportId = ActiveTransportId;
+        if (LineStatus is not CallingLineStatus.Ready || string.IsNullOrWhiteSpace(phoneNumber) || string.IsNullOrEmpty(transportId))
             return;
 
-        var line = FindLineByTransport(ActiveTransportId);
+        var line = FindLineByTransport(transportId);
         if (line is null)
         {
-            logger.Debug($"No dialable line for transport {ActiveTransportId}");
+            logger.Debug($"No dialable line for transport {transportId}");
             return;
         }
 
@@ -216,7 +255,7 @@ public sealed class PhoneLineService(
             }
 
             await phoneCall.ChangeAudioDeviceAsync(PhoneCallAudioDevice.LocalDevice);
-            CallStateChanged?.Invoke(this, new PhoneCall(phoneCall, ActiveTransportId));
+            CallStateChanged?.Invoke(this, new PhoneCall(phoneCall, transportId));
         }
         catch (Exception ex)
         {
@@ -226,45 +265,43 @@ public sealed class PhoneLineService(
 
     private async void OnActiveDeviceChanged(object? sender, PairedDevice? device)
     {
-        refreshCts?.Cancel();
-        refreshCts?.Dispose();
-        refreshCts = new CancellationTokenSource();
-        var ct = refreshCts.Token;
-
-        try
-        {
-            await RefreshStateAsync(ct);
-        }
-        catch (OperationCanceledException) { }
+        await RefreshStateAsync();
     }
 
     public async Task RefreshStateAsync(CancellationToken cancellationToken = default)
-    { 
-        if (bluetoothRadioManager.RadioState is not RadioState.On) 
-        {
-            SetLineStatus(CallingLineStatus.BluetoothAdapterOff);
-            return;
-        }
+    {
+        if (!initialized) return;
 
-        var device = ActiveDevice;
-        if (device is null)
+        await refreshLock.WaitAsync(cancellationToken);
+        try
         {
-            return;
-        }
-
-        var transportId = device.CallsTransportDeviceId;
-
-        if (string.IsNullOrWhiteSpace(transportId))
-        {
-            if (!TryFindTransport(device.BluetoothAddress, device.Name, out transportId))
+            if (bluetoothRadioManager.RadioState is not RadioState.On)
             {
-                SetLineStatus(CallingLineStatus.DeviceNotPaired);
+                SetLineStatus(CallingLineStatus.BluetoothAdapterOff);
                 return;
             }
-            await SaveTransportIdAsync(device, transportId);
-        }
 
-        SetLineStatus(await ConnectTransportAsync(transportId, cancellationToken));
+            var device = ActiveDevice;
+            var transportId = device is null ? StandaloneTransportId : device.CallsTransportDeviceId;
+
+            if (string.IsNullOrWhiteSpace(transportId))
+            {
+                if (device is null || !TryFindTransport(device.BluetoothAddress, device.Name, out transportId))
+                {
+                    SetLineStatus(CallingLineStatus.DeviceNotPaired);
+                    return;
+                }
+                await SaveTransportIdAsync(device, transportId);
+            }
+
+            var status = await ConnectTransportAsync(transportId, cancellationToken);
+            if (device == ActiveDevice && string.Equals(transportId, ActiveTransportId, StringComparison.OrdinalIgnoreCase))
+                SetLineStatus(status);
+        }
+        finally
+        {
+            refreshLock.Release();
+        }
     }
 
     private async Task<CallingLineStatus> ConnectTransportAsync(string transportDeviceId, CancellationToken cancellationToken = default)

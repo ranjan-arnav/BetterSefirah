@@ -376,7 +376,7 @@
                             x:Name="CallsNavigationItem"
                             Content="{helpers:ResourceString Name=Calls}"
                             Tag="Calls"
-                            Visibility="{x:Bind ViewModel.Device, Converter={StaticResource EmptyObjectToVisibilityConverter}, Mode=OneWay}">
+                            Visibility="{x:Bind ViewModel.ShowCallsNavigation, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
                             <NavigationViewItem.Icon>
                                 <FontIcon Glyph="&#xE717;" />
                             </NavigationViewItem.Icon>

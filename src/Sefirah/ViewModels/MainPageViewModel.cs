@@ -33,6 +33,13 @@ public sealed partial class MainPageViewModel : BaseViewModel
         }
     }
 
+    public bool ShowCallsNavigation =>
+#if WINDOWS
+        true;
+#else
+        Device is not null;
+#endif
+
     [ObservableProperty]
     public partial bool LoadingScrcpy { get; set; } = false;
 
@@ -272,7 +279,11 @@ public sealed partial class MainPageViewModel : BaseViewModel
 
     public MainPageViewModel()
     {
-        DeviceManager.ActiveDeviceChanged += (_, _) => OnPropertyChanged(nameof(Device));
+        DeviceManager.ActiveDeviceChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(Device));
+            OnPropertyChanged(nameof(ShowCallsNavigation));
+        };
 
         IsUpdateAvailable = UpdateService.IsUpdateAvailable;
         IsUpdating = UpdateService.IsUpdating;

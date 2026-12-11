@@ -995,6 +995,18 @@ input text %pwd%</value>
   <data name="BluetoothPairingAction" xml:space="preserve">
     <value>Pair device</value>
   </data>
+  <data name="ChooseBluetoothPhone" xml:space="preserve">
+    <value>Choose Bluetooth phone</value>
+  </data>
+  <data name="StandaloneBluetoothInstructions" xml:space="preserve">
+    <value>Pair your phone in Windows Bluetooth settings, then choose it here. Keep it nearby with Bluetooth on.</value>
+  </data>
+  <data name="NoPairedBluetoothPhones" xml:space="preserve">
+    <value>No paired phones with Bluetooth calling were found. Pair your phone in Windows settings, then try again.</value>
+  </data>
+  <data name="OpenBluetoothSettings" xml:space="preserve">
+    <value>Open Bluetooth settings</value>
+  </data>
   <data name="BluetoothRegistrationFailed.Description" xml:space="preserve">
     <value>Unpair the device from other apps and try again.</value>
   </data>

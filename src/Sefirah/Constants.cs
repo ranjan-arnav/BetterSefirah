@@ -31,6 +31,7 @@ public static class Constants
 
         public const string PhoneFrameScrollTeachingTipShown = "PhoneFrameScrollTeachingTipShown";
         public const string MainNavigationSelection = "MainNavigationSelection";
+        public const string StandaloneBluetoothPhone = "StandaloneBluetoothPhone";
         public const string DatabaseFileName = "sefirah.db";
         public static readonly string ConnectionString = $"Filename={Path.Combine(ApplicationData.Current.LocalFolder.Path, DatabaseFileName)}";
     }

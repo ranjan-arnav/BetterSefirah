@@ -130,7 +130,8 @@ public sealed partial class MainPage : Page
     private void MainNavigationView_Loaded(object sender, RoutedEventArgs e)
     {
         var savedPage = ApplicationData.Current.LocalSettings.Values[Constants.LocalSettings.MainNavigationSelection] as string;
-        var page = ViewModel.Device is not null && savedPage is not null && Pages.ContainsKey(savedPage)
+        var page = savedPage is not null && Pages.ContainsKey(savedPage)
+            && (ViewModel.Device is not null || (savedPage == "Calls" && ViewModel.ShowCallsNavigation))
             ? savedPage
             : "Settings";
 

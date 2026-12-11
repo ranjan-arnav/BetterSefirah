@@ -2,6 +2,7 @@ using CommunityToolkit.WinUI;
 using Sefirah.Data.AppDatabase.Repository;
 using Sefirah.Data.Models;
 using Sefirah.Dialogs;
+using Windows.System;
 
 namespace Sefirah.ViewModels;
 
@@ -20,8 +21,11 @@ public sealed partial class CallsPageViewModel : BaseViewModel
     #region Properties
 
     public PairedDevice? ActiveDevice => deviceManager.ActiveDevice;
-    public bool ShowCallLogEmpty => !IsLoadingCallLogs && CallLogs.Count == 0;
+    public bool IsStandaloneCalling => ActiveDevice is null;
+    public bool ShowCallLogEmpty => ActiveDevice is not null && !IsLoadingCallLogs && CallLogs.Count == 0;
     public bool ShowCallLogList => !IsLoadingCallLogs && CallLogs.Count > 0;
+    public string BluetoothSetupDescription => (IsStandaloneCalling ? "StandaloneBluetoothInstructions" : "BluetoothPairing/Description").GetLocalizedResource();
+    public string BluetoothSetupButtonText => (IsStandaloneCalling ? "ChooseBluetoothPhone" : "BluetoothPairingAction").GetLocalizedResource();
 
     [ObservableProperty]
     public partial bool ShowCallingUnsupportedPanel { get; set; }
@@ -52,7 +56,7 @@ public sealed partial class CallsPageViewModel : BaseViewModel
             return;
         }
         
-        DialContact = contactRepository.LookupContact(ActiveDevice!.Id, newValue);
+        DialContact = ActiveDevice is { } device ? contactRepository.LookupContact(device.Id, newValue) : null;
     }
 
     [ObservableProperty]
@@ -95,10 +99,13 @@ public sealed partial class CallsPageViewModel : BaseViewModel
 
     private void OnActiveDeviceChanged(object? sender, PairedDevice? activeDevice)
     {
-        OnPropertyChanged(nameof(ActiveDevice));
-
         App.MainWindow.DispatcherQueue.EnqueueAsync(() => 
         {
+            OnPropertyChanged(nameof(ActiveDevice));
+            OnPropertyChanged(nameof(IsStandaloneCalling));
+            OnPropertyChanged(nameof(ShowCallLogEmpty));
+            OnPropertyChanged(nameof(BluetoothSetupDescription));
+            OnPropertyChanged(nameof(BluetoothSetupButtonText));
             LoadCallLogs();
             ClearDialContactVisual();
         });
@@ -139,6 +146,7 @@ public sealed partial class CallsPageViewModel : BaseViewModel
         if (ActiveDevice is null)
         {
             CallLogs.Clear();
+            OnPropertyChanged(nameof(ShowCallLogList));
             return;
         }
 
@@ -168,8 +176,6 @@ public sealed partial class CallsPageViewModel : BaseViewModel
 
     private void ApplyCallingLineStatus(CallingLineStatus status)
     {
-        if (ActiveDevice is null) return;
-
         ShowBluetoothEnablePanel = false;
         ShowBluetoothAdapterNotFoundPanel = false;
         ShowBluetoothPairingPanel = false;
@@ -297,7 +303,7 @@ public sealed partial class CallsPageViewModel : BaseViewModel
     private async Task BeginPairBluetoothAsync()
     {
         var root = App.MainWindow.Content?.XamlRoot;
-        if (root is null || ActiveDevice is null) return;
+        if (root is null) return;
 
         if (!bluetoothPairingService.IsBluetoothRadioOn && !await bluetoothPairingService.TryEnableBluetoothAsync())
         {
@@ -305,8 +311,55 @@ public sealed partial class CallsPageViewModel : BaseViewModel
             return;
         }
 
-        var setupDialog = new BluetoothSetupDialog(ActiveDevice) { XamlRoot = root };
-        await setupDialog.ShowAsync();
+        if (ActiveDevice is { } device)
+        {
+            var setupDialog = new BluetoothSetupDialog(device) { XamlRoot = root };
+            await setupDialog.ShowAsync();
+            return;
+        }
+
+        await ChooseBluetoothPhoneAsync(root);
     }
 
+    private async Task ChooseBluetoothPhoneAsync(XamlRoot root)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = "ChooseBluetoothPhone".GetLocalizedResource(),
+            CloseButtonText = "Cancel".GetLocalizedResource(),
+        };
+
+        IReadOnlyList<(string TransportId, string Name)> phones;
+        try
+        {
+            phones = await phoneLineService.GetPairedBluetoothPhonesAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn("Could not list paired Bluetooth phones", ex);
+            phones = [];
+        }
+
+        if (phones.Count == 0)
+        {
+            dialog.Content = new TextBlock
+            {
+                Text = "NoPairedBluetoothPhones".GetLocalizedResource(),
+                TextWrapping = TextWrapping.Wrap,
+            };
+            dialog.PrimaryButtonText = "OpenBluetoothSettings".GetLocalizedResource();
+            if (await dialog.ShowAsync() is ContentDialogResult.Primary)
+                await Launcher.LaunchUriAsync(new Uri("ms-settings:bluetooth"));
+            return;
+        }
+
+        var list = new ListView { ItemsSource = phones.Select(phone => phone.Name).ToArray(), MaxHeight = 240 };
+        dialog.Content = list;
+        dialog.PrimaryButtonText = "Connect".GetLocalizedResource();
+        dialog.IsPrimaryButtonEnabled = false;
+        list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedIndex >= 0;
+        if (await dialog.ShowAsync() is ContentDialogResult.Primary && list.SelectedIndex >= 0)
+            await phoneLineService.SelectBluetoothPhoneAsync(phones[list.SelectedIndex].TransportId);
+    }
 }

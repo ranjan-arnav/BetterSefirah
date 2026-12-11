@@ -270,13 +270,13 @@
                     TextAlignment="Center"
                     TextWrapping="Wrap"/>
                 <TextBlock
-                    Text="{helpers:ResourceString Name=BluetoothPairing/Description}"
+                    Text="{x:Bind ViewModel.BluetoothSetupDescription, Mode=OneWay}"
                     TextWrapping="Wrap"
                     TextAlignment="Center"
                     FontSize="14"
                     Foreground="{ThemeResource TextFillColorSecondary}"/>
                 <Button
-                    Content="{helpers:ResourceString Name=BluetoothPairingAction}"
+                    Content="{x:Bind ViewModel.BluetoothSetupButtonText, Mode=OneWay}"
                     Command="{x:Bind ViewModel.BeginPairBluetoothCommand}"
                     Style="{ThemeResource AccentButtonStyle}"
                     HorizontalAlignment="Center"
@@ -307,6 +307,11 @@
                     HorizontalAlignment="Center"
                     MinWidth="160"
                     Padding="14,8"/>
+                <Button
+                    Content="{helpers:ResourceString Name=ChooseBluetoothPhone}"
+                    Command="{x:Bind ViewModel.BeginPairBluetoothCommand}"
+                    HorizontalAlignment="Center"
+                    Visibility="{x:Bind ViewModel.IsStandaloneCalling, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
             </StackPanel>
 
             <Grid
@@ -440,6 +445,11 @@
                             <FontIcon Glyph="&#xE94F;" FontSize="16"/>
                         </RepeatButton>
                     </Grid>
+                    <Button
+                        Content="{helpers:ResourceString Name=ChooseBluetoothPhone}"
+                        Command="{x:Bind ViewModel.BeginPairBluetoothCommand}"
+                        HorizontalAlignment="Center"
+                        Visibility="{x:Bind ViewModel.IsStandaloneCalling, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </StackPanel>
             </Grid>
         </Grid>
