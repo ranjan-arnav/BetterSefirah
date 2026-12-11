@@ -18,7 +18,7 @@ The apps are called **Sefirah Local** and install next to the official ones. Thi
 ### Added in this fork
 
 - **Works away from home**: When the Wi-Fi connection is gone, your devices switch to Bluetooth, or to mobile data through a small relay of your own. No VPN and no open ports.
-- **Calls on your PC**: Answer, decline, mute and end your phone's calls from your PC. Calls you make from the phone show up there too.
+- **Calls on your PC**: Make, answer, decline, mute and end your phone's calls from your PC. Calls you make from the phone show up there too.
 - **WhatsApp and other app calls**: The same for calls in apps that show a call notification on Android.
 - **Recent Photos**: Browse the latest 20 photos and screenshots of your phone, copy them, or save the original.
 - **Image Clipboard everywhere**: Copied images and screenshots go in both directions, also over Bluetooth and mobile data.
@@ -121,6 +121,7 @@ The official apps are on the [Microsoft Store](https://apps.microsoft.com/detail
 6. **Calls**:
     - Enable **Call notifier** in the device settings on Android, and allow the permissions it asks for. Without access to the call log, the caller stays unknown.
     - An incoming call shows an alert with **Answer** and **Decline**. An answered call, or one you make from the phone, opens a window with **Mute** and **End**.
+    - To call someone from your PC, use the dialer or the call button in the **Calls** tab. Your phone makes the call and keeps the audio, unless Bluetooth calling works on your PC.
     - Calls in apps like WhatsApp work the same way, once the Android app has notification access.
 
 7. **Bluetooth calling**:
