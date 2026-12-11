@@ -211,7 +211,7 @@ class NotificationFeature @Inject constructor(
             }
         }
 
-        if ("com.castle.sefirah" == packageName) {
+        if (packageName == context.packageName || packageName == "com.castle.sefirah") {
             // Don't send our own notifications
             return
         }

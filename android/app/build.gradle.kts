@@ -38,6 +38,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Installs next to the official app, which is signed with a different key.
+        create("local") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".local"
+            isDebuggable = false
+            matchingFallbacks += "debug"
+        }
     }
 
     buildFeatures {
