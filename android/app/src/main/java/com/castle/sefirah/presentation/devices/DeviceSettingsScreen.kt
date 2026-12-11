@@ -61,6 +61,7 @@ import sefirah.common.util.isNotificationListenerEnabled
 import sefirah.common.util.openAppSettings
 import sefirah.domain.model.PairedDevice
 import sefirah.common.util.base64ToBitmap
+import sefirah.network.RelaySettings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -78,6 +79,7 @@ fun DeviceSettingsScreen(
     val device by viewModel.device.collectAsState()
     val preferences by viewModel.preferences.collectAsState()
     val permissionStates by viewModel.permissionStates.collectAsState()
+    val relayContext = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -90,6 +92,7 @@ fun DeviceSettingsScreen(
                 },
                 actions = {
                     IconButton(onClick = {
+                        RelaySettings.save(relayContext, deviceId, "")
                         viewModel.removeDevice()
                         onNavigateBack()
                     }) {
@@ -173,6 +176,10 @@ fun DeviceSettingsScreen(
                         onPreferenceClick = onNavigateToAddressScreen
                     )
                 }
+
+                item { BluetoothLinkPreference() }
+
+                item { MobileRelayPreference(currentDevice.deviceId) }
 
             item {
                 SwitchPreferenceWidget(

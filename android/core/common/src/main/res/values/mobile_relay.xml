@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_need_wifi">Connect to the same Wi-Fi as your PC to send files</string>
+    <string name="photo_sync_preference">Recent photos</string>
+    <string name="photo_sync_subtitle">Shows your latest photos and screenshots on this desktop</string>
+    <string name="clipboard_access_title">Turn on automatic clipboard</string>
+    <string name="clipboard_access_summary">Android only lets Sefirah notice what you copy with accessibility access. Tap here and turn on Sefirah Local. If it is greyed out, open the app\'s info page, tap the three dots, then Allow restricted settings. Until then, use Send clipboard in Sefirah\'s notification.</string>
+    <string name="bluetooth_link_title">Bluetooth</string>
+    <string name="bluetooth_link_summary">Used when this PC is nearby but not on the same network. Pair them in Bluetooth settings first.</string>
+    <string name="bluetooth_link_permission">Tap to allow nearby devices, so Sefirah can use Bluetooth</string>
+    <string name="mobile_relay_title">Mobile data relay</string>
+    <string name="mobile_relay_summary">Use Sefirah across different networks</string>
+    <string name="mobile_relay_configured">Relay configured</string>
+    <string name="mobile_relay_instructions">Enter the same relay code on your paired PC and phone.</string>
+    <string name="mobile_relay_code">Relay code</string>
+    <string name="mobile_relay_invalid_code">Enter a valid relay code.</string>
+    <string name="mobile_relay_save">Save relay</string>
+    <string name="mobile_relay_disable">Disable relay</string>
+</resources>
