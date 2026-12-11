@@ -1,5 +1,8 @@
 package sefirah.transfer
 
+import sefirah.common.R
+import androidx.core.content.ContextCompat
+import android.widget.Toast
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -46,6 +49,13 @@ class FileTransferService @Inject constructor(
     private val activeTransfers = ConcurrentHashMap<String, Job>()
 
     fun sendFiles(deviceId: String, fileUris: List<Uri>) {
+        if (networkManager.isOnRelay(deviceId)) {
+            ContextCompat.getMainExecutor(context).execute {
+                Toast.makeText(context, R.string.files_need_wifi, Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+
         val files = fileUris.map { uri ->
             val metadata = getFileMetadata(context, uri)
             TransferSource(metadata) {
