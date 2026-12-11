@@ -7,6 +7,8 @@
   <a style="text-decoration:none" href="https://discord.gg/MuvMqv4MES"><img src="https://img.shields.io/discord/1310140719138340925?label=Discord&color=7289da" alt="Sefirah Discord" /></a>
 </p>
 
+> This is the Android app of [Better Sefirah](https://github.com/ranjan-arnav/BetterSefirah), with the changes of that fork. Its [README](../README.md) has the details. What follows is from the [original app](https://github.com/shrimqy/Sefirah-Android).
+
 **Sefirah** is designed to enhance your workflow by enabling seamless clipboard and notification sharing between your Windows PC and Android device. It's an alternative to existing solutions, tailored for users who want a straightforward and efficient way to keep their devices in sync.
 
 If you have any feature requests as a whole or a bug report, open the issue in the repo for the Windows app, unless you're sure that this only concerns the Android version.
