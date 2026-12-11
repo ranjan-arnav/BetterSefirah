@@ -154,6 +154,14 @@ public static class AppLifecycleHelper
     /// </summary>
     public static void HandleAppUnhandledException(Exception? ex)
     {
+        // Reads that were still waiting when their connection was closed. Nothing is wrong, and nothing is lost.
+        if (ex is AggregateException aggregate && aggregate.Flatten().InnerExceptions.All(inner =>
+            inner is OperationCanceledException or ObjectDisposedException or IOException { InnerException: System.Net.Sockets.SocketException }))
+        {
+            Ioc.Default.GetService<ILogger>()?.LogDebug("A connection was closed while it was being read");
+            return;
+        }
+
         Ioc.Default.GetService<ILogger>()?.LogCritical("Unhandled exception {ex}", ex);
     }
 
