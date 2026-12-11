@@ -1,0 +1,6 @@
+• Keeps working away from home: over Bluetooth, or over mobile data with a relay of your own
+• Answer, decline, mute and end calls from the PC, for phone calls and for apps like WhatsApp
+• Calls you make from the phone show up on the PC
+• Your recent photos on the PC
+• Copied images in both directions, on every connection
+• Faster notifications, media and volume controls on Wi-Fi
