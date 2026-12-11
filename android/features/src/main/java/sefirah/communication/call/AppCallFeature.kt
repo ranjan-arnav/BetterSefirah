@@ -5,16 +5,20 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.core.content.getSystemService
 import androidx.core.os.BundleCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sefirah.Feature
@@ -28,6 +32,7 @@ import sefirah.domain.model.CallActionType
 import sefirah.domain.model.CallInfo
 import sefirah.domain.model.CallState
 import sefirah.domain.model.DevicePreferences
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -53,10 +58,23 @@ class AppCallFeature @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     /** The call of each app, by package. Apps have one at a time. */
-    private val calls = mutableMapOf<String, Call>()
+    private val calls: MutableMap<String, Call> = ConcurrentHashMap()
 
     /** Calls that started without ringing, until it is clear that they don't ring after all. */
-    private val outgoing = mutableMapOf<String, Job>()
+    private val outgoing = mutableMapOf<String, OutgoingCall>()
+
+    private class OutgoingCall(val notification: StatusBarNotification, val job: Job)
+
+    private val audioManager = context.getSystemService<AudioManager>()
+
+    init {
+        // The notification may come before the app takes the audio, which is what tells that it is for a call.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager?.addOnModeChangedListener(Dispatchers.IO.asExecutor()) {
+                if (isInAppCall()) lookForCall() else endUnmarkedCalls()
+            }
+        }
+    }
 
     override fun isPrefEnabled(prefs: DevicePreferences) = prefs.callStateSync
 
@@ -72,21 +90,28 @@ class AppCallFeature @Inject constructor(
             val call = calls[notification.packageName]
             val kind = kindOf(notification.notification)
                 // Not marked as a call, but it can end the one we know of.
-                ?: Kind.Ongoing.takeIf { call != null && notification.notification.hangUpIntent != null }
+                ?: Kind.Ongoing.takeIf {
+                    call != null && (notification.notification.hangUpIntent != null ||
+                        (call.isOngoing && call.notification.key == notification.key))
+                }
+                ?: Kind.Ongoing.takeIf { call == null && isUnmarkedCall(notification) }
                 ?: return@launch
             if (!isAppCall(notification.packageName)) return@launch
 
             when {
                 call == null && kind == Kind.Incoming -> {
-                    outgoing.remove(notification.packageName)?.cancel()
+                    outgoing.remove(notification.packageName)?.job?.cancel()
                     send(describe(newCall(notification)))
                 }
                 call == null -> startOutgoingCall(notification)
                 kind == Kind.Ongoing -> {
-                    call.notification = notification
+                    // An app may show several. Keep the one that says the most about the call.
+                    if (notification.relevance >= call.notification.relevance || !isStillShown(call.notification)) {
+                        call.notification = notification
+                    }
                     if (!call.isOngoing) {
                         pickUp(call)
-                    } else if (call.isConnecting && notification.notification.isDialing != true) {
+                    } else if (call.isConnecting && call.notification === notification && notification.notification.isDialing != true) {
                         call.isConnecting = false
                         send(describe(call))
                     }
@@ -99,7 +124,9 @@ class AppCallFeature @Inject constructor(
 
     fun onNotificationRemoved(notification: StatusBarNotification) {
         scope.launch {
-            outgoing.remove(notification.packageName)?.cancel()
+            if (outgoing[notification.packageName]?.notification?.key == notification.key) {
+                outgoing.remove(notification.packageName)?.job?.cancel()
+            }
             val call = calls[notification.packageName]?.takeIf { it.notification.key == notification.key } ?: return@launch
             // Apps replace the ringing notification by another one when the call is answered.
             launch {
@@ -133,11 +160,14 @@ class AppCallFeature @Inject constructor(
 
     /** Without ringing first, it is a call the user is making on the phone. */
     private fun startOutgoingCall(notification: StatusBarNotification) {
-        // Some services call themselves a call without being one, but only a call can be hung up.
-        if (notification.notification.hangUpIntent == null) return
+        // Some services call themselves a call without being one, but only a call can be hung up or takes the audio for one.
+        if (notification.notification.hangUpIntent == null && !isInAppCall()) return
 
-        outgoing.remove(notification.packageName)?.cancel()
-        outgoing[notification.packageName] = scope.launch {
+        val pending = outgoing[notification.packageName]
+        if (pending != null && pending.notification.key != notification.key && pending.notification.relevance > notification.relevance) return
+
+        pending?.job?.cancel()
+        outgoing[notification.packageName] = OutgoingCall(notification, scope.launch {
             delay(OUTGOING_MS)
             outgoing.remove(notification.packageName)
             if (notification.packageName in calls || !isStillShown(notification)) return@launch
@@ -146,6 +176,43 @@ class AppCallFeature @Inject constructor(
             call.isOutgoing = true
             call.isConnecting = notification.notification.isDialing == true
             pickUp(call)
+        })
+    }
+
+    /**
+     * Not every app marks the notification of a call that the user makes as one. While an app holds the audio for a call,
+     * the notification that keeps it running is the one of the call.
+     */
+    private fun isUnmarkedCall(notification: StatusBarNotification): Boolean =
+        notification.notification.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0 &&
+            isInAppCall() && isCallingApp(notification.packageName) &&
+            (notification.relevance > 0 || notification.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0)
+
+    private val StatusBarNotification.relevance: Int
+        get() = when {
+            notification.hangUpIntent != null -> 2
+            notification.mentionsCall -> 1
+            else -> 0
+        }
+
+    /** Voice messages don't count, as those play without taking the audio this way. */
+    private fun isInAppCall(): Boolean = audioManager?.mode == AudioManager.MODE_IN_COMMUNICATION
+
+    private fun isCallingApp(packageName: String): Boolean = runCatching {
+        context.packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+            .any { it == "android.permission.MANAGE_OWN_CALLS" || it == "android.permission.FOREGROUND_SERVICE_PHONE_CALL" }
+    }.getOrDefault(false)
+
+    private fun lookForCall() {
+        ActiveNotifications.get?.invoke()?.filter { it.packageName !in calls }?.forEach(::onNotificationPosted)
+    }
+
+    /** The notification of these may stay for something else. */
+    private fun endUnmarkedCalls() {
+        scope.launch {
+            delay(AUDIO_MS)
+            if (isInAppCall()) return@launch
+            calls.filterValues { it.isOngoing && kindOf(it.notification.notification) == null }.forEach { (app, call) -> endCall(app, call) }
         }
     }
 
@@ -176,7 +243,8 @@ class AppCallFeature @Inject constructor(
         val notification = call.notification.notification
         val extras = notification.extras
         val person = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) extras.parcelable<Person>(Notification.EXTRA_CALL_PERSON) else null
-        val name = person?.name ?: extras.getCharSequence(Notification.EXTRA_TITLE)
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)
+        val name = person?.name ?: title?.takeUnless(DIALING_TITLE::matches) ?: extras.getCharSequence(Notification.EXTRA_TEXT)
         val photo = runCatching {
             val icon = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) person?.icon else null) ?: notification.getLargeIcon()
             icon?.loadDrawable(context)?.let { drawableToBase64(it) }?.let { shrinkBase64Image(it, PHOTO_SIZE) }
@@ -226,8 +294,7 @@ class AppCallFeature @Inject constructor(
     /** The phone's own calls are up to [CallStateFeature]. */
     private fun isAppCall(packageName: String): Boolean = packageName != context.packageName && !isDialer(context, packageName)
 
-    private fun isStillShown(notification: StatusBarNotification): Boolean =
-        NotificationKeys.active?.invoke()?.contains(notification.key) == true
+    private fun isStillShown(notification: StatusBarNotification): Boolean = ActiveNotifications.contains(notification.key)
 
     private enum class Kind { Incoming, Ongoing }
 
@@ -236,6 +303,7 @@ class AppCallFeature @Inject constructor(
         private const val ID_PREFIX = "app_"
         private const val REPLACE_MS = 1_500L
         private const val OUTGOING_MS = 700L
+        private const val AUDIO_MS = 2_000L
         private const val PHOTO_SIZE = 160
 
         // Notification.CallStyle, by value as older versions of Android don't have the constants.
@@ -249,6 +317,13 @@ class AppCallFeature @Inject constructor(
         private val ANSWER = Regex("answer|accept|जवाब|उत्तर|स्वीकार", RegexOption.IGNORE_CASE)
         private val DECLINE = Regex("decline|reject|ignore|dismiss|अस्वीकार", RegexOption.IGNORE_CASE)
         private val HANG_UP = Regex("hang ?up|\\bend\\b|\\bleave\\b|disconnect|समाप्त|काट", RegexOption.IGNORE_CASE)
+
+        private val CALL = Regex("\\bcall|ringing|dialing|connecting|कॉल|घंटी", RegexOption.IGNORE_CASE)
+        private val DIALING_TITLE = Regex("(calling|ringing|dialing|connecting)\\W*", RegexOption.IGNORE_CASE)
+
+        private val Notification.mentionsCall: Boolean
+            get() = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT)
+                .any { key -> extras.getCharSequence(key)?.let(CALL::containsMatchIn) == true }
 
         private inline fun <reified T : Parcelable> Bundle.parcelable(key: String): T? =
             runCatching { BundleCompat.getParcelable(this, key, T::class.java) }.getOrNull()

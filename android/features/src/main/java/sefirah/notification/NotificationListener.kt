@@ -1,12 +1,14 @@
 package sefirah.notification
 
+import android.content.ComponentName
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import dagger.hilt.android.AndroidEntryPoint
+import sefirah.communication.call.ActiveNotifications
 import sefirah.communication.call.AppCallFeature
 import sefirah.communication.call.CallStateFeature
-import sefirah.communication.call.NotificationKeys
 import sefirah.domain.interfaces.NotificationCallback
 import javax.inject.Inject
 
@@ -39,7 +41,7 @@ class NotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         Log.d("NotificationFeature", "Listener connected")
-        NotificationKeys.active = { runCatching { activeNotifications.orEmpty().map { it.key } }.getOrDefault(emptyList()) }
+        ActiveNotifications.get = { runCatching { activeNotifications.orEmpty().toList() }.getOrDefault(emptyList()) }
         notificationCallback.onListenerConnected(this)
         // A call that was already going on.
         runCatching { activeNotifications.orEmpty().forEach(::onCallNotificationPosted) }
@@ -47,8 +49,12 @@ class NotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        NotificationKeys.active = null
+        ActiveNotifications.get = null
         notificationCallback.onListenerDisconnected()
+        // Android drops the listener at times, such as after an update of the app, and doesn't always bring it back.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { requestRebind(ComponentName(this, NotificationListener::class.java)) }
+        }
     }
 }
 
