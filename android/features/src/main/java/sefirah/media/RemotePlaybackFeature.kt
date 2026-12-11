@@ -1,5 +1,9 @@
 package sefirah.media
 
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import android.graphics.Bitmap
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -63,7 +67,7 @@ class RemotePlaybackFeature @Inject constructor(
     private val _audioDevicesByDevice = MutableStateFlow<Map<String, List<AudioDeviceInfo>>>(emptyMap())
     val audioDevicesByDevice: StateFlow<Map<String, List<AudioDeviceInfo>>> = _audioDevicesByDevice.asStateFlow()
     
-    private var lastPositionUpdateTimeMap = mutableMapOf<String, Long>()
+    private val lastPositionUpdateTimeMap = ConcurrentHashMap<String, Long>()
 
     override fun isPrefEnabled(prefs: DevicePreferences) = prefs.mediaSession
 
@@ -101,7 +105,22 @@ class RemotePlaybackFeature @Inject constructor(
         }
     }
 
-    suspend fun handlePlaybackSessionUpdates(deviceId: String, playbackSession: PlaybackInfo) {
+    private val updates = Mutex()
+
+    /** The last picture and what it was decoded from. Every small change shows the same one again. */
+    @Volatile private var art: Pair<String, Bitmap?>? = null
+
+    private fun decodeArt(thumbnail: String?): Bitmap? {
+        if (thumbnail.isNullOrEmpty()) return null
+        art?.let { (source, bitmap) -> if (source == thumbnail) return bitmap }
+        return base64ToBitmap(thumbnail).also { art = thumbnail to it }
+    }
+
+    suspend fun handlePlaybackSessionUpdates(deviceId: String, playbackSession: PlaybackInfo) = updates.withLock {
+        updateSession(deviceId, playbackSession)
+    }
+
+    private suspend fun updateSession(deviceId: String, playbackSession: PlaybackInfo) {
         if (!preferencesRepository.readMediaSessionSettingsForDevice(deviceId).first()) {
             clearDeviceData(deviceId)
             return
@@ -133,11 +152,17 @@ class RemotePlaybackFeature @Inject constructor(
 
 
     private suspend fun updatePlaybackInfo(deviceId: String, playbackSession: PlaybackInfo) {
+        // Settle the position under the old state, so that pausing doesn't jump back to the last one received.
+        val position = _activeSessionsByDevice.value[deviceId]
+            ?.firstOrNull { it.source == playbackSession.source }?.getCurrentPosition()
+        lastPositionUpdateTimeMap[playbackSession.source] = System.currentTimeMillis()
+
         _activeSessionsByDevice.update { currentMap ->
             val currentSessions = currentMap.getOrDefault(deviceId, emptyList())
             val updatedSessions = currentSessions.map { session ->
                 if (session.source == playbackSession.source) {
                     val updatedSession = session.copy(
+                        position = position ?: session.position,
                         isPlaying = playbackSession.isPlaying,
                         isShuffleActive = playbackSession.isShuffleActive,
                         playbackRate = playbackSession.playbackRate)
@@ -152,6 +177,7 @@ class RemotePlaybackFeature @Inject constructor(
     }
 
     private suspend fun addSession(deviceId: String, session: PlaybackInfo) {
+        lastPositionUpdateTimeMap[session.source] = System.currentTimeMillis()
         _activeSessionsByDevice.update { currentMap ->
             val currentSessions = currentMap.getOrDefault(deviceId, emptyList())
             val updatedSessions = if (currentSessions.any { it.source == session.source }) {
@@ -196,12 +222,14 @@ class RemotePlaybackFeature @Inject constructor(
 
         val remoteVolumeControlEnabled = preferencesRepository.readRemoteVolumeControlSettingsForDevice(deviceId).first()
 
+        val albumArt = decodeArt(session.thumbnail)
+
         scope.launch(Dispatchers.Main) {
             val metadata = MediaMetadataCompat.Builder()
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, session.trackTitle)
                     .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, session.artist)
                     .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, session.maxSeekTime.toLong())
-                    .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, session.thumbnail?.let { base64ToBitmap(it) })
+                    .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, albumArt)
 
             val playbackState = PlaybackStateCompat.Builder()
                 .setState(
@@ -332,7 +360,7 @@ class RemotePlaybackFeature @Inject constructor(
                 setContentTitle(session.trackTitle)
                 setContentIntent(mainPendingIntent)
                 setContentText(session.artist)
-                setLargeIcon(session.thumbnail?.let { base64ToBitmap(it) })
+                setLargeIcon(albumArt)
 
                 addAction(R.drawable.ic_skip_previous, "Previous", prevPendingIntent)
                 addAction(
@@ -360,13 +388,12 @@ class RemotePlaybackFeature @Inject constructor(
     }
 
     private fun clearDeviceData(deviceId: String) {
-        _activeSessionsByDevice.update { it - deviceId }
-        _audioDevicesByDevice.update { it - deviceId }
-
         // Remove position updates for sessions from this device
         _activeSessionsByDevice.value[deviceId]?.forEach { session ->
             lastPositionUpdateTimeMap.remove(session.source)
         }
+        _activeSessionsByDevice.update { it - deviceId }
+        _audioDevicesByDevice.update { it - deviceId }
         
         // Release media session if no sessions exist for any device
         if (_activeSessionsByDevice.value.isEmpty()) {
