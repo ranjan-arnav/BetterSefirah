@@ -143,6 +143,11 @@ public class CallInfo : SocketMessage
 
     public bool IsMuted { get; set; }
 
+    /// <summary>Whether the call was made from the phone, and whether the other end has yet to answer it.</summary>
+    public bool IsOutgoing { get; set; }
+
+    public bool IsConnecting { get; set; }
+
     /// <summary>Set for calls in apps like WhatsApp, which have no phone number. The properties below belong to those.</summary>
     public string? CallId { get; set; }
 

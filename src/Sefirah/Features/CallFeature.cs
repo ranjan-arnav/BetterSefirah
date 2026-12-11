@@ -39,7 +39,10 @@ public class CallFeature(
     /// <summary>App calls have no phone number. Their IDs come from the phone and start with this.</summary>
     private const string AppCallPrefix = "app_";
 
-    /// <summary>Calls answered from this PC, which get a call window, by notification tag.</summary>
+    /// <summary>
+    /// Calls that get a call window, by notification tag: the ones answered from this PC and the ones made from the phone.
+    /// Null until the phone confirms an answer.
+    /// </summary>
     private readonly ConcurrentDictionary<string, RemotePhoneCall?> answeredCalls = new();
 
     // Longer than any carrier rings, for when the connection is lost before the phone reports the end.
@@ -52,6 +55,9 @@ public class CallFeature(
     /// <summary>When Windows last reported a call, by Bluetooth line.</summary>
     private readonly ConcurrentDictionary<string, long> windowsCalls = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, bool> callsShownByWindows = new();
+
+    /// <summary>The latest report of calls made from the phone, until it is clear whether Windows shows them itself.</summary>
+    private readonly ConcurrentDictionary<string, CallInfo> outgoingCalls = new();
 
     /// <summary>Calls ringing on a phone by notification tag. The value tells a repeated call from the earlier one.</summary>
     private readonly ConcurrentDictionary<string, object> ringingCalls = new();
@@ -67,7 +73,12 @@ public class CallFeature(
 
         try
         {
-            if (shownByWindows && callInfo.CallState is not CallState.Ringing) return;
+            if (shownByWindows && callInfo.CallState is not CallState.Ringing)
+            {
+                // The phone reports changes too, such as the other end answering.
+                if (callInfo.CallState is CallState.InProgress) callsShownByWindows[callTag] = true;
+                return;
+            }
 
             await UpdateAnsweredCallAsync(device, callId, callTag, callInfo);
 
@@ -82,15 +93,12 @@ public class CallFeature(
             {
                 ringingCalls[callTag] = ringing;
 
-                // Windows shows the call itself when its Bluetooth line works. The line can look ready long after the
-                // phone left or broke off, so go by whether Windows reports this call.
-                if (callInfo.CallId is null && !string.IsNullOrEmpty(device.CallsTransportDeviceId) && phoneLineService.LineStatus is CallingLineStatus.Ready)
+                if (MayBeShownByWindows(device, callInfo))
                 {
                     await Task.Delay(WindowsCallGrace);
                     if (!IsRinging()) return;
 
-                    if (windowsCalls.TryGetValue(device.CallsTransportDeviceId, out var reportedAt) &&
-                        Environment.TickCount64 - reportedAt < WindowsCallAge.TotalMilliseconds)
+                    if (IsReportedByWindows(device))
                     {
                         ringingCalls.TryRemove(callTag, out _);
                         callsShownByWindows[callTag] = true;
@@ -133,6 +141,17 @@ public class CallFeature(
         }
     }
 
+    /// <summary>
+    /// Windows shows the call itself when its Bluetooth line works. The line can look ready long after the phone left or
+    /// broke off, so after <see cref="WindowsCallGrace"/> go by <see cref="IsReportedByWindows"/>.
+    /// </summary>
+    private bool MayBeShownByWindows(PairedDevice device, CallInfo callInfo) =>
+        callInfo.CallId is null && !string.IsNullOrEmpty(device.CallsTransportDeviceId) && phoneLineService.LineStatus is CallingLineStatus.Ready;
+
+    private bool IsReportedByWindows(PairedDevice device) =>
+        windowsCalls.TryGetValue(device.CallsTransportDeviceId!, out var reportedAt) &&
+        Environment.TickCount64 - reportedAt < WindowsCallAge.TotalMilliseconds;
+
     /// <summary>The call must be announced even when its contact or picture can't be loaded.</summary>
     private async Task<(string Name, Uri? Icon)> GetCallerAsync(string deviceId, CallInfo callInfo)
     {
@@ -143,7 +162,7 @@ public class CallFeature(
         }
 
         if (string.IsNullOrEmpty(callInfo.PhoneNumber))
-            return ("CallUnknownCaller".GetLocalizedResource(), null);
+            return (string.IsNullOrEmpty(callInfo.CallerName) ? "CallUnknownCaller".GetLocalizedResource() : callInfo.CallerName, null);
 
         var name = callInfo.ContactInfo?.DisplayName;
         try
@@ -164,7 +183,7 @@ public class CallFeature(
         }
     }
 
-    /// <summary>Opens, updates or closes the window of a call that was answered from this PC.</summary>
+    /// <summary>Opens, updates or closes the window of a call that was answered from this PC or made from the phone.</summary>
     private async Task UpdateAnsweredCallAsync(PairedDevice device, string callId, string callTag, CallInfo callInfo)
     {
         if (callInfo.CallState is not CallState.InProgress)
@@ -172,21 +191,42 @@ public class CallFeature(
             // Still ringing, such as when the phone reports it again after a route change. The answer is on its way.
             if (callInfo.CallState is CallState.Ringing && answeredCalls.TryGetValue(callTag, out var pending) && pending is null) return;
 
+            outgoingCalls.TryRemove(callTag, out _);
             if (answeredCalls.TryRemove(callTag, out var ended))
                 ended?.MarkEnded();
             return;
         }
 
-        if (!answeredCalls.TryGetValue(callTag, out var call)) return;
-
-        if (call is not null)
+        if (!answeredCalls.ContainsKey(callTag))
         {
-            call.Confirm(callInfo);
+            if (!callInfo.IsOutgoing) return;
+
+            if (MayBeShownByWindows(device, callInfo))
+            {
+                var isWaiting = outgoingCalls.ContainsKey(callTag);
+                outgoingCalls[callTag] = callInfo;
+                if (isWaiting) return;
+
+                await Task.Delay(WindowsCallGrace);
+                // Ended in the meantime, or answered.
+                if (!outgoingCalls.TryRemove(callTag, out var latest)) return;
+                callInfo = latest;
+
+                if (IsReportedByWindows(device))
+                {
+                    callsShownByWindows[callTag] = true;
+                    return;
+                }
+            }
+        }
+
+        var call = new RemotePhoneCall(device, callTag, callInfo, action => ControlRemoteCallAsync(device.Id, callId, action));
+        if (!answeredCalls.TryAdd(callTag, call) && !answeredCalls.TryUpdate(callTag, call, null))
+        {
+            if (answeredCalls.TryGetValue(callTag, out var shown)) shown?.Confirm(callInfo);
             return;
         }
 
-        call = new RemotePhoneCall(device, callTag, callInfo, action => ControlRemoteCallAsync(device.Id, callId, action));
-        answeredCalls[callTag] = call;
         var (caller, icon) = await GetCallerAsync(device.Id, callInfo);
         var avatar = icon is null ? null : RandomAccessStreamReference.CreateFromUri(icon);
         await AddSessionAsync(call, () => Task.FromResult(callInfo.CallId is null && callInfo.PhoneNumber.Length > 0

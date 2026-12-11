@@ -8,7 +8,7 @@ public sealed partial class RemotePhoneCall(PairedDevice device, string callId, 
     public PairedDevice Device { get; } = device;
     public string CallId { get; } = callId;
     public string TransportDeviceId => string.Empty;
-    public CallingPhoneCallStatus Status { get; private set; } = CallingPhoneCallStatus.Talking;
+    public CallingPhoneCallStatus Status { get; private set; } = info.IsConnecting ? CallingPhoneCallStatus.Dialing : CallingPhoneCallStatus.Talking;
     public CallingPhoneCallAudioDevice AudioDevice => CallingPhoneCallAudioDevice.Unknown;
     public bool IsMuted { get; private set; } = info.IsMuted;
     public bool CanHold => false;
@@ -24,6 +24,12 @@ public sealed partial class RemotePhoneCall(PairedDevice device, string callId, 
     internal void Confirm(CallInfo update)
     {
         Confirmation = new();
+        if (Status is CallingPhoneCallStatus.Dialing && !update.IsConnecting)
+        {
+            Status = CallingPhoneCallStatus.Talking;
+            StatusChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         if (IsMuted == update.IsMuted) return;
 
         IsMuted = update.IsMuted;
