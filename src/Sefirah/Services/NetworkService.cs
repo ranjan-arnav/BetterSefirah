@@ -59,6 +59,13 @@ public class NetworkService(
                 {
                     OptionReuseAddress = true,
                     OptionDualMode = true,
+                    // Small messages must not wait for the previous one to be confirmed.
+                    OptionNoDelay = true,
+                    // Notices a phone that left the network without closing its connection, so the relay can take over.
+                    OptionKeepAlive = true,
+                    OptionTcpKeepAliveTime = 30,
+                    OptionTcpKeepAliveInterval = 5,
+                    OptionTcpKeepAliveRetryCount = 5,
                 };
 
                 if (server.Start())
@@ -613,7 +620,7 @@ public class NetworkService(
         {
             logger.Info($"Connecting to {address}:{port}");
 
-            client = new Client(SslHelper.GetSslContext(), address, port, this);
+            client = new Client(SslHelper.GetSslContext(), address, port, this) { OptionNoDelay = true };
             var tcs = new TaskCompletionSource<bool>();
             handshakeCompletion[client.Id] = tcs;
 
