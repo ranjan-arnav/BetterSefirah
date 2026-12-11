@@ -43,5 +43,6 @@ dependencies {
     implementation(libs.androidx.work)
 
     implementation(libs.bundles.ktor)
+    implementation(libs.ktor.client.websockets)
     implementation(libs.androidx.hilt.work)
 }

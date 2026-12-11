@@ -54,6 +54,10 @@ class NetworkManagerImpl @Inject constructor(
         networkService?.connectPaired(device)
     }
 
+    override fun isOnRelay(deviceId: String): Boolean = networkService?.isOnRelay(deviceId) ?: false
+
+    override fun isOnBluetooth(deviceId: String): Boolean = networkService?.isOnBluetooth(deviceId) ?: false
+
     override suspend fun connectTo(connectionDetails: ConnectionDetails) {
         networkService?.connectTo(connectionDetails)
     }

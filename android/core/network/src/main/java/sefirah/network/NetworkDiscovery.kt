@@ -249,7 +249,8 @@ class NetworkDiscovery @Inject constructor(
 
                         when (val device = deviceManager.getDevice(deviceId)) {
                             is PairedDevice -> {
-                                if (device.connectionState.isConnectedOrConnecting || device.connectionState.isForcedDisconnect) return@forEach
+                                if ((device.connectionState.isConnectedOrConnecting && !networkManager.isOnRelay(deviceId)) ||
+                                    device.connectionState.isForcedDisconnect) return@forEach
 
                                 // Merge discovered IPs with existing entries
                                 val existingAddresses = device.addresses.map { it.address }.toSet()
@@ -333,7 +334,8 @@ class NetworkDiscovery @Inject constructor(
                 Log.d(TAG, "Received UDP broadcast from ${udpBroadcast.deviceName}")
                 when (val device = deviceManager.getDevice(udpBroadcast.deviceId)) {
                     is PairedDevice -> {
-                         if (device.connectionState.isConnectedOrConnecting || device.connectionState.isForcedDisconnect) continue
+                         if ((device.connectionState.isConnectedOrConnecting && !networkManager.isOnRelay(device.deviceId)) ||
+                             device.connectionState.isForcedDisconnect) continue
 
                         // Update IP addresses if new ones are found
                         val senderIp = datagram.address.toString()

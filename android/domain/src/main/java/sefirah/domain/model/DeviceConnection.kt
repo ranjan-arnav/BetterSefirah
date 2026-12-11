@@ -31,8 +31,14 @@ class DeviceConnection(
     val deviceId: String,
     var sslSocket: SSLSocket? = null,
     var readChannel: ByteReadChannel? = null,
-    var writeChannel: ByteWriteChannel? = null
+    var writeChannel: ByteWriteChannel? = null,
+    /** Runs through the relay or Bluetooth, which only carry what [allowedOnRelay] lists. */
+    val isRelay: Boolean = false,
+    val isBluetooth: Boolean = false
 ) {
+    /** Good enough not to look for the PC on the relay. */
+    val isDirect: Boolean get() = !isRelay || isBluetooth
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val closeMutex = Mutex()
     private val outbound = Channel<SocketMessage>(Channel.UNLIMITED)
@@ -64,7 +70,7 @@ class DeviceConnection(
 
     /** @return false if the connection is closed / outbound cancelled. */
     fun sendMessage(message: SocketMessage): Boolean =
-        outbound.trySend(message).isSuccess
+        (!isRelay || message.allowedOnRelay()) && outbound.trySend(message).isSuccess
 
     /**
      * Starts listening for messages from the device.
@@ -84,8 +90,10 @@ class DeviceConnection(
                     try {
                         channel.readUTF8Line()?.let { line ->
                             MessageSerializer.deserialize(line)?.let { socketMessage ->
-                                val device = getDevice(deviceId) ?: return@let
-                                onMessage(device, socketMessage)
+                                if (!isRelay || socketMessage.allowedOnRelay()) {
+                                    val device = getDevice(deviceId) ?: return@let
+                                    onMessage(device, socketMessage)
+                                }
                             }
                         }
                     } catch (e: CancellationException) {

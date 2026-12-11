@@ -7,10 +7,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.AndroidEntryPoint
@@ -22,14 +25,23 @@ import io.ktor.utils.io.readUTF8Line
 import io.ktor.utils.io.streams.asByteWriteChannel
 import io.ktor.utils.io.writeStringUtf8
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.NetworkInterface
+import java.util.concurrent.ConcurrentHashMap
 import sefirah.FeatureManager
 import sefirah.actions.ActionFeature
 import sefirah.apps.AppListHandler
@@ -144,7 +156,39 @@ class NetworkService : Service() {
     private var tcpServerSocket: javax.net.ssl.SSLServerSocket? = null
     private var serverAcceptJob: Job? = null
 
-    private val connections = mutableMapOf<String, DeviceConnection>()
+    private val connections = ConcurrentHashMap<String, DeviceConnection>()
+    private val mobileRelay = MobileRelay()
+    /** Runs [watchRelays] right away instead of at its next check. */
+    private val relayWake = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var networkChanged = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = wake()
+        override fun onLost(network: Network) = wake()
+
+        private fun wake() {
+            networkChanged = true
+            relayWake.trySend(Unit)
+        }
+    }
+
+    private val lanUpgrades = ConcurrentHashMap.newKeySet<String>()
+
+    private data class RelayAttempt(val code: String, val job: Job, val startedAt: Long)
+
+    private class RelayRetry {
+        var notBefore = 0L
+            private set
+        private var delayMs = MIN_RELAY_RETRY_MS
+
+        /** Backs off while attempts keep failing quickly, and starts over after one that lasted. */
+        fun ended(startedAt: Long) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - startedAt >= 30_000) delayMs = MIN_RELAY_RETRY_MS
+            notBefore = now + delayMs
+            delayMs = (delayMs * 2).coerceAtMost(MAX_RELAY_RETRY_MS)
+        }
+    }
 
     private var tcpServerPort by Delegates.notNull<Int>()
 
@@ -248,6 +292,11 @@ class NetworkService : Service() {
             networkDiscovery.initialize(tcpServerPort)
         }
 
+        scope.launch { watchRelays() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
+        }
+
         scope.launch {
             deviceManager.pairedDevices.collect { pairedDevices ->
                 // Get connected devices
@@ -300,10 +349,77 @@ class NetworkService : Service() {
         }
     }
 
-    private suspend fun handleIncomingConnection(sslSocket: SSLSocket) {
+    private suspend fun watchRelays() {
+        val attempts = mutableMapOf<String, RelayAttempt>()
+        val retries = mutableMapOf<String, RelayRetry>()
+        while (scope.isActive) {
+            if (networkChanged) {
+                networkChanged = false
+                retries.clear()
+                closeUnreachableConnections()
+            }
+
+            val devices = deviceManager.pairedDevices.value.associateBy { it.deviceId }
+            val codes = devices.keys.associateWith { RelaySettings.load(this, it) }
+
+            for ((id, attempt) in attempts.toMap()) {
+                val device = devices[id]
+                if (codes[id] != attempt.code || device?.connectionState?.isForcedDisconnect == true ||
+                    (connections[id]?.isDirect == true)
+                ) attempt.job.cancel()
+                if (attempt.job.isCompleted) {
+                    attempts.remove(id)
+                    if (codes[id] == attempt.code) retries.getOrPut(id, ::RelayRetry).ended(attempt.startedAt)
+                    else retries.remove(id)
+                }
+            }
+
+            for ((id, device) in devices) {
+                // Start at once when the local connection ends.
+                if (connections[id]?.isDirect == true) retries.remove(id)
+
+                // Alongside a local attempt too. Away from home that one can only time out.
+                if (device.connectionState.isConnected || device.connectionState.isForcedDisconnect ||
+                    id in attempts || device.certificate.isEmpty()
+                ) continue
+
+                val code = codes.getValue(id)
+                val endpoint = RelaySettings.parse(code) ?: continue
+                val now = SystemClock.elapsedRealtime()
+                if (now < (retries[id]?.notBefore ?: 0L)) continue
+                val job = scope.launch {
+                    try {
+                        mobileRelay.open(endpoint, device.certificate) { socket ->
+                            handleIncomingConnection(socket, id)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.d(TAG, "Mobile relay connection ended (${e.javaClass.simpleName})")
+                    }
+                }
+                attempts[id] = RelayAttempt(code, job, now)
+            }
+            withTimeoutOrNull(MIN_RELAY_RETRY_MS) { relayWake.receive() }
+        }
+    }
+
+    /** Ends local connections whose network is gone, without waiting for them to time out. */
+    private suspend fun closeUnreachableConnections() {
+        for (connection in connections.values.filterNot { it.isRelay }) {
+            val address = connection.sslSocket?.localAddress ?: continue
+            if (runCatching { NetworkInterface.getByInetAddress(address) == null }.getOrDefault(false)) {
+                deviceManager.getPairedDevice(connection.deviceId)?.let { disconnectDevice(it) }
+            }
+        }
+    }
+
+    private suspend fun handleIncomingConnection(sslSocket: SSLSocket, relayDeviceId: String? = null, isBluetooth: Boolean = false) {
         try {
             withContext(Dispatchers.IO) {
+                if (relayDeviceId != null) sslSocket.soTimeout = 10_000
                 sslSocket.startHandshake()
+                if (relayDeviceId != null) sslSocket.soTimeout = 0
             }
 
             val readChannel = sslSocket.inputStream.toByteReadChannel()
@@ -320,6 +436,11 @@ class NetworkService : Service() {
                 return
             }
             val address = (sslSocket.remoteSocketAddress as? java.net.InetSocketAddress)?.address?.hostAddress ?: ""
+
+            if (relayDeviceId != null && relayDeviceId != authMessage.deviceId) {
+                sslSocket.close()
+                return
+            }
 
             Log.d(TAG, "Received Authentication from ${authMessage.deviceId}: ${authMessage.deviceName}")
 
@@ -338,18 +459,18 @@ class NetworkService : Service() {
                     authMessage,
                     device,
                     address,
-                    certificate
-                )
-                else -> authenticateNewDevice(
-                    sslSocket,
-                    readChannel,
-                    writeChannel,
-                    authMessage,
-                    address,
                     certificate,
-                    device
+                    isRelay = relayDeviceId != null,
+                    isBluetooth = isBluetooth
                 )
+                else -> {
+                    if (relayDeviceId != null) sslSocket.close()
+                    else authenticateNewDevice(sslSocket, readChannel, writeChannel, authMessage, address, certificate, device)
+                }
             }
+        } catch (e: CancellationException) {
+            sslSocket.close()
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error handling incoming connection", e)
             sslSocket.close()
@@ -363,7 +484,9 @@ class NetworkService : Service() {
         authMessage: Authentication,
         device: PairedDevice,
         address: String,
-        certificate: X509Certificate
+        certificate: X509Certificate,
+        isRelay: Boolean,
+        isBluetooth: Boolean
     ) {
 
         if (!certificate.encoded.contentEquals(device.certificate)) {
@@ -372,24 +495,53 @@ class NetworkService : Service() {
             return
         }
 
-        val connection = DeviceConnection(device.deviceId, sslSocket, readChannel, writeChannel)
-        setConnection(device.deviceId, connection)
+        // Bluetooth takes over from the relay. Otherwise the connection there is stays.
+        val relayed = connections[device.deviceId]?.takeIf { isBluetooth && !it.isDirect }
+        if (isRelay && ((device.connectionState.isConnected && relayed == null) || device.connectionState.isForcedDisconnect)) {
+            sslSocket.close()
+            return
+        }
+
+        val connection = DeviceConnection(device.deviceId, sslSocket, readChannel, writeChannel, isRelay, isBluetooth)
+        if (isRelay) {
+            val isAdded = if (relayed != null) connections.replace(device.deviceId, relayed, connection)
+            else connections.putIfAbsent(device.deviceId, connection) == null
+            if (!isAdded) {
+                connection.close()
+                return
+            }
+            try {
+                withTimeout(10_000) { sendAuthMessage(writeChannel) }
+            } catch (e: Exception) {
+                withContext(NonCancellable) {
+                    if (connections.remove(device.deviceId, connection) && relayed != null) disconnectDevice(device)
+                    connection.close()
+                }
+                throw e
+            } finally {
+                withContext(NonCancellable) { relayed?.close() }
+            }
+        } else {
+            setConnection(device.deviceId, connection)
+            sendAuthMessage(writeChannel)
+        }
 
         val updatedDevice = device.copy(
             deviceName = authMessage.deviceName,
             lastConnected = System.currentTimeMillis(),
-            addresses = if (device.addresses.none { it.address == address }) {
+            addresses = if (!isRelay && device.addresses.none { it.address == address }) {
                 device.addresses + AddressEntry(address)
             } else {
                 device.addresses
             },
-            address = address,
+            address = if (isRelay) device.address else address,
             connectionState = ConnectionState.Connected,
         )
 
-        sendAuthMessage(writeChannel)
-
+        if (connections[device.deviceId] !== connection) return
         deviceManager.addOrUpdatePairedDevice(updatedDevice)
+        // Only now. A message that is handled before the PC counts as connected would put the old state back.
+        if (connections[device.deviceId] === connection) startListeningForDevice(connection)
         finalizeConnection(updatedDevice, false)
     }
 
@@ -422,10 +574,28 @@ class NetworkService : Service() {
         val connection = DeviceConnection(newDevice.deviceId, sslSocket, readChannel, writeChannel)
         setConnection(newDevice.deviceId, connection)
         deviceManager.addOrUpdateDiscoveredDevice(newDevice)
+        startListeningForDevice(connection)
     }
 
+    fun isOnRelay(deviceId: String): Boolean = connections[deviceId]?.isRelay == true
+
+    fun isOnBluetooth(deviceId: String): Boolean = connections[deviceId]?.isBluetooth == true
+
     suspend fun connectPaired(device: PairedDevice) {
-        deviceManager.addOrUpdatePairedDevice(device.copy(connectionState = ConnectionState.Connecting(device.deviceId)))
+        if (!isOnRelay(device.deviceId)) {
+            connectLocally(device, onRelay = false)
+        } else if (lanUpgrades.add(device.deviceId)) {
+            // The relay keeps carrying messages until the local connection is ready to replace it.
+            try {
+                connectLocally(device, onRelay = true)
+            } finally {
+                lanUpgrades.remove(device.deviceId)
+            }
+        }
+    }
+
+    private suspend fun connectLocally(device: PairedDevice, onRelay: Boolean) {
+        if (!onRelay) deviceManager.addOrUpdatePairedDevice(device.copy(connectionState = ConnectionState.Connecting(device.deviceId)))
 
         val port = device.port ?: PORT_RANGE.first
 
@@ -437,7 +607,8 @@ class NetworkService : Service() {
                 null
             } ?: run {
                 Log.e(TAG, "All connection attempts failed")
-                deviceManager.addOrUpdatePairedDevice(device.copy(connectionState = ConnectionState.Disconnected()))
+                // The relay may have connected in the meantime.
+                if (!isOnRelay(device.deviceId)) deviceManager.addOrUpdatePairedDevice(device.copy(connectionState = ConnectionState.Disconnected()))
                 return
             }
 
@@ -457,12 +628,13 @@ class NetworkService : Service() {
                 address = remoteAddress
             )
             deviceManager.addOrUpdatePairedDevice(updatedDevice)
+            startListeningForDevice(connection)
 
             Log.d(TAG, "Device ${updatedDevice.deviceId} connected")
             finalizeConnection(updatedDevice, false)
         } catch (e: Exception) {
             Log.e(TAG, "Error during connection", e)
-            deviceManager.addOrUpdatePairedDevice(device.copy(connectionState = ConnectionState.Disconnected()))
+            if (!isOnRelay(device.deviceId)) deviceManager.addOrUpdatePairedDevice(device.copy(connectionState = ConnectionState.Disconnected()))
         }
     }
 
@@ -532,6 +704,7 @@ class NetworkService : Service() {
             setConnection(connectedDevice.deviceId, connection)
 
             deviceManager.addOrUpdateDiscoveredDevice(connectedDevice)
+            startListeningForDevice(connection)
         } catch (e: Exception) {
             Log.e(TAG, "Error in connectTo", e)
         }
@@ -580,6 +753,7 @@ class NetworkService : Service() {
         deviceManager.addOrUpdatePairedDevice(device.copy(connectionState = ConnectionState.Disconnected(forcedDisconnect)))
         removeConnection(device.deviceId)
         featureManager.onDisconnect(device.deviceId)
+        relayWake.trySend(Unit)
     }
 
     private suspend fun disconnectDevice(device: DiscoveredDevice) {
@@ -680,7 +854,8 @@ class NetworkService : Service() {
             sendContacts(device)
         }
 
-        networkDiscovery.saveCurrentNetworkAsTrusted()
+        if (connections[device.deviceId]?.isRelay != true)
+            networkDiscovery.saveCurrentNetworkAsTrusted()
 
         featureManager.onConnect(device.deviceId)
     }
@@ -770,9 +945,9 @@ class NetworkService : Service() {
 
     // Connection management methods
     private suspend fun setConnection(deviceId: String, connection: DeviceConnection) {
-        removeConnection(deviceId)
-        connections[deviceId] = connection
-        startListeningForDevice(connection)
+        val previous = connections.put(deviceId, connection)
+        previous?.close()
+        if (previous?.isRelay == true && !connection.isRelay) featureManager.onLocalNetwork(deviceId)
     }
 
     private suspend fun removeConnection(deviceId: String) {
@@ -784,7 +959,11 @@ class NetworkService : Service() {
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
+        }
         scope.cancel()
+        mobileRelay.close()
         serverAcceptJob?.cancel()
         try {
             tcpServerSocket?.close()
@@ -831,6 +1010,9 @@ class NetworkService : Service() {
             SEND_FILES
         }
 
+        private const val MIN_RELAY_RETRY_MS = 3_000L
+        private const val MAX_RELAY_RETRY_MS = 60_000L
+        private const val BLUETOOTH_DELAY_MS = 1_500L
         val PORT_RANGE = 5150..5169
         const val TAG = "NetworkService"
         const val DEVICE_ID_EXTRA = "device_id"
