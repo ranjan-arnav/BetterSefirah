@@ -1,0 +1,2 @@
+• The call history on the PC updates after every call, on every connection
+• Calls you make in apps like WhatsApp show up on the PC
