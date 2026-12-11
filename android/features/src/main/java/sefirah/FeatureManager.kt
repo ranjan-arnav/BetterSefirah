@@ -25,6 +25,13 @@ class FeatureManager @Inject constructor(
         apply(deviceId, prefs)
     }
 
+    /** Back on the local network without disconnecting: let the features that need it start over in [onConnect]. */
+    suspend fun onLocalNetwork(deviceId: String) {
+        withContext(Dispatchers.IO) {
+            features.filter { it.needsLocalNetwork }.forEach { it.disable(deviceId) }
+        }
+    }
+
     /** Disconnected: disable every feature for [deviceId]. */
     suspend fun onDisconnect(deviceId: String) {
         withContext(Dispatchers.IO) {

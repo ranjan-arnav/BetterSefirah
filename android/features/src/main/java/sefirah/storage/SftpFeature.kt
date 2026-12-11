@@ -64,6 +64,8 @@ class SftpFeature @Inject constructor(
 
     private var serverInfo: SftpServerInfo? = null
 
+    override val needsLocalNetwork = true
+
     override fun isPrefEnabled(prefs: DevicePreferences) = prefs.remoteStorage
 
     override fun hasPermissions(): Boolean = SUPPORTS_NATIVEFS && checkStoragePermission(context)

@@ -4,6 +4,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import sefirah.domain.interfaces.DeviceManager
 import sefirah.domain.model.DevicePreferences
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Base type for a singleton feature that can be active for zero or more connected devices.
@@ -14,7 +15,10 @@ abstract class Feature(
     protected val lifecycleMutex = Mutex()
 
     /** Device IDs for which this feature is currently active. */
-    protected val enabledDevices = mutableSetOf<String>()
+    protected val enabledDevices: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Whether this feature opens connections of its own, which neither Bluetooth nor the relay can carry. */
+    open val needsLocalNetwork: Boolean = false
 
     /** Read-only view of [enabledDevices] for subclasses and callers that send to actives. */
     val activeDeviceIds: Set<String>
