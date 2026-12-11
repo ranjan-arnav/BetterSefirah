@@ -7,14 +7,13 @@ import io.ktor.network.sockets.InetSocketAddress
 import io.ktor.network.sockets.aSocket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import sefirah.domain.interfaces.SocketFactory
 import sefirah.network.util.SslHelper
+import java.net.Socket
 import javax.inject.Inject
 import javax.inject.Singleton
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
-import kotlin.time.Duration.Companion.milliseconds
 
 @Singleton
 class SocketFactoryImpl @Inject constructor() : SocketFactory {
@@ -24,18 +23,24 @@ class SocketFactoryImpl @Inject constructor() : SocketFactory {
         return try {
             Log.d(TAG, "Connecting to $address:$port")
             val sslContext = SslHelper.sslContext(certificate)
-            withTimeoutOrNull(3000L.milliseconds) {
-                withContext(Dispatchers.IO) {
-                    (sslContext.socketFactory.createSocket(address, port) as SSLSocket).apply {
+            withContext(Dispatchers.IO) {
+                // Blocking socket calls ignore coroutine timeouts. On mobile data a home address gets no answer at all,
+                // so without these the attempt would hang for minutes and keep the relay from starting.
+                val socket = Socket()
+                try {
+                    socket.connect(java.net.InetSocketAddress(address, port), CONNECT_TIMEOUT_MS)
+                    (sslContext.socketFactory.createSocket(socket, address, port, true) as SSLSocket).apply {
                         keepAlive = true
+                        soTimeout = CONNECT_TIMEOUT_MS
                         startHandshake()
+                        soTimeout = 0
                     }
+                } catch (e: Exception) {
+                    socket.close()
+                    throw e
                 }
-            }?.also {
+            }.also {
                 Log.d(TAG, "Connected to ${it.remoteSocketAddress}")
-            } ?: run {
-                Log.e(TAG, "Connection timed out to $address:$port")
-                null
             }
         } catch (e: Exception) {
             Log.e(TAG, "Connection failed to $address:$port", e)
@@ -78,5 +83,6 @@ class SocketFactoryImpl @Inject constructor() : SocketFactory {
 
     companion object {
         private const val TAG = "SocketFactory"
+        private const val CONNECT_TIMEOUT_MS = 3_000
     }
 }
