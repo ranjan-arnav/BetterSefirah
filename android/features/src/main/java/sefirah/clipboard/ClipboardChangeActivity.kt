@@ -9,6 +9,7 @@ import android.view.WindowManager
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -49,12 +50,23 @@ class ClipboardChangeActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Never stay in front of other apps when focus doesn't come, which would also block the next copy.
+        lifecycleScope.launch {
+            delay(MAX_VISIBLE_MS)
+            finish()
+        }
+    }
+
     override fun onDestroy() {
         isRunning = false
         super.onDestroy()
     }
 
     companion object {
+        private const val MAX_VISIBLE_MS = 3_000L
+
         @Volatile
         var isRunning: Boolean = false
             private set

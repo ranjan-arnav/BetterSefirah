@@ -198,6 +198,17 @@ fun DeviceSettingsScreen(
                 )
             }
 
+            if (preferences.clipboardSync && !permissionStates.accessibilityGranted) {
+                item {
+                    TextPreferenceWidget(
+                        title = stringResource(R.string.clipboard_access_title),
+                        subtitle = stringResource(R.string.clipboard_access_summary),
+                        icon = ImageVector.vectorResource(R.drawable.ic_content_copy),
+                        onPreferenceClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    )
+                }
+            }
+
             item {
                 SwitchPermissionPrefWidget(
                     title = stringResource(R.string.image_clipboard_preference),
