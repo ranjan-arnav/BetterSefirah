@@ -159,35 +159,42 @@ public class NetworkService(
     private static byte[] EncodeMessage(SocketMessage message) =>
         Encoding.UTF8.GetBytes(JsonMessageSerializer.Serialize(message) + "\n");
 
+    /// <returns>Whether a message may be complete now. Large ones arrive in hundreds of pieces, too many to look through each time.</returns>
+    private static bool AppendText(StringBuilder sb, Decoder decoder, ReadOnlySpan<byte> bytes)
+    {
+        var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
+        var count = decoder.GetChars(bytes, chars, flush: false);
+        sb.Append(chars, 0, count);
+        return chars.AsSpan(0, count).Contains('\n');
+    }
+
     /// <summary>
     /// Extracts complete newline-delimited messages from the buffer, deserializes them, removes from buffer, returns list.
     /// </summary>
     private static List<SocketMessage> GetMessagesFromBuffer(StringBuilder sb, ILogger logger)
     {
         List<SocketMessage> messages = [];
-        while (sb.Length > 0)
+        var text = sb.ToString();
+        var end = text.LastIndexOf('\n');
+        if (end < 0) return messages;
+
+        sb.Remove(0, end + 1);
+        foreach (var line in text[..end].Split('\n'))
         {
-            int newlineIndex = -1;
-            for (int i = 0; i < sb.Length; i++)
-            {
-                if (sb[i] == '\n')
-                {
-                    newlineIndex = i; break;
-                }
-            }
-            if (newlineIndex < 0) break;
-
-            var messageString = sb.ToString(0, newlineIndex).Trim();
-            sb.Remove(0, newlineIndex + 1);
-
+            var messageString = line.Trim();
             if (string.IsNullOrEmpty(messageString)) continue;
 
             logger.Debug($"Processing message: {(messageString.Length > 100 ? string.Concat(messageString.AsSpan(0, 100), "...") : messageString)}");
 
-            var socketMessage = JsonMessageSerializer.DeserializeMessage(messageString);
-            if (socketMessage is not null)
+            try
             {
-                messages.Add(socketMessage);
+                if (JsonMessageSerializer.DeserializeMessage(messageString) is { } socketMessage)
+                    messages.Add(socketMessage);
+            }
+            catch (Exception ex)
+            {
+                // Such as a type this version doesn't know. The messages around it are still good.
+                logger.Warn("Skipped a message that could not be read", ex);
             }
         }
         return messages;
@@ -233,7 +240,7 @@ public class NetworkService(
         try
         {
             var sb = connectionBuffers.GetOrAdd(session.Id, _ => new StringBuilder());
-            sb.Append(Encoding.UTF8.GetString(buffer, (int)offset, (int)size));
+            if (!AppendText(sb, session.Decoder, buffer.AsSpan((int)offset, (int)size))) return;
 
             foreach (var socketMessage in GetMessagesFromBuffer(sb, logger))
             {
@@ -788,7 +795,7 @@ public class NetworkService(
         try
         {
             var sb = connectionBuffers.GetOrAdd(client.Id, _ => new StringBuilder());
-            sb.Append(Encoding.UTF8.GetString(buffer, (int)offset, (int)size));
+            if (!AppendText(sb, client.Decoder, buffer.AsSpan((int)offset, (int)size))) return;
 
             foreach (var socketMessage in GetMessagesFromBuffer(sb, logger))
             {

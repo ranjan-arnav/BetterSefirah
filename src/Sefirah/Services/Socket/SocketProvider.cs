@@ -7,6 +7,8 @@ namespace Sefirah.Services.Socket;
 
 public partial class ServerSession(SslServer server, ITcpServerProvider socketProvider) : SslSession(server)
 {
+    /// <summary>Keeps a character that arrives split between two reads.</summary>
+    internal System.Text.Decoder Decoder { get; } = System.Text.Encoding.UTF8.GetDecoder();
 
     protected override void OnDisconnected()
     {
@@ -44,6 +46,7 @@ public partial class Server(SslContext context, IPAddress address, int port, ITc
 
 public partial class Client(SslContext context, string address, int port, ITcpClientProvider socketProvider) : SslClient(context, address, port)
 {
+    internal System.Text.Decoder Decoder { get; } = System.Text.Encoding.UTF8.GetDecoder();
     protected override void OnConnected()
     {
         socketProvider.OnConnected(this);
