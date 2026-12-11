@@ -99,7 +99,21 @@ async def stress(rounds):
         if took > 10: print(f"  round {i}: {took:.1f}s")
     print(f"PASS {rounds} drops, slowest reconnect {worst:.1f}s")
 
+async def call_history():
+    now = int(time.time()*1000); who = {"id": "9", "lookupKey": "q", "displayName": "Dadi", "number": "+911234500000"}
+    entry = lambda i, number, **more: {"type": "CallLogInfo", "callLogId": i, "phoneNumber": number, "timestampMillis": now-100000+i*1000, "durationSeconds": 5, "callType": "Outgoing"} | more
+    async def history(want):
+        s = len(events()); end = time.time()+8
+        while True:
+            (T/"calls.log.history").write_text(""); e = await expect(r"HISTORY\|.*", s); s = len(events())
+            if e == "HISTORY|"+want: return
+            assert time.time() < end, e; await asyncio.sleep(.3)
+    async with Phone() as p:
+        await history(""); await p.say(entry(1, who["number"], contactInfo=who)); await p.say(entry(2, "+911234500001")); await history("+911234500001,Dadi")
+        await p.say(entry(3, who["number"])); await history("Dadi,+911234500001,Dadi"); await p.say(entry(3, who["number"], durationSeconds=9)); await history("Dadi,+911234500001,Dadi"); print("PASS the call history updates after each call, also away from Wi-Fi")
+
 async def call_windows():
+    await call_history()
     N, click, window = "+919876543210", T/"calls.log.click", T/"calls.log.window"
     async def answer(p, info):
         s = len(events()); click.write_text("Answer"); await p.say(info); show = await expect(r"SHOW\|Ringing\|.*\|buttons", s); return s, show, await p.wait("CallAction")

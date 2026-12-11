@@ -90,6 +90,16 @@ patch("Services/NetworkService.MobileRelay.cs", ("            logger.Debug($\"{k
                 _ = page.DialAsync();
             });
         }
+        // Test hook: the call history.
+        if (Environment.GetEnvironmentVariable("CALL_LOG") + ".history" is var history && System.IO.File.Exists(history))
+        {
+            System.IO.File.Delete(history);
+            App.MainWindow.DispatcherQueue.TryEnqueue(() =>
+            {
+                var logs = Ioc.Default.GetRequiredService<Sefirah.ViewModels.CallsPageViewModel>().CallLogs;
+                System.IO.File.AppendAllText(Environment.GetEnvironmentVariable("CALL_LOG")!, "HISTORY|" + string.Join(",", logs.Select(l => l.CallContact.DisplayName)) + "\\n");
+            });
+        }
         // Test hook: the reconnect button.
         if (Environment.GetEnvironmentVariable("CALL_LOG") + ".refresh" is var refresh && System.IO.File.Exists(refresh))
         {
