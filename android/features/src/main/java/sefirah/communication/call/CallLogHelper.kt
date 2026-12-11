@@ -6,11 +6,13 @@ import android.provider.CallLog
 import sefirah.communication.utils.ContactsHelper
 import sefirah.domain.model.CallLogInfo
 import sefirah.domain.model.CallLogType
+import sefirah.domain.model.ContactInfo
 
 object CallLogHelper {
     private val contactHelper = ContactsHelper()
     private const val MAX_SYNC_CALL_LOGS = 200
 
+    /** The latest calls, oldest first, without their contacts. */
     @SuppressLint("MissingPermission")
     fun getCallLogs(context: Context): List<CallLogInfo> {
         val resolver = context.contentResolver
@@ -44,7 +46,6 @@ object CallLogHelper {
                         timestampMillis = it.getLong(dateIdx),
                         durationSeconds = it.getLong(durationIdx),
                         callType = mapCallType(it.getInt(typeIdx)),
-                        contactInfo = contactHelper.getContactInfo(context, number),
                     ),
                 )
             }
@@ -52,6 +53,9 @@ object CallLogHelper {
             return tmp
         }
     }
+
+    fun getContact(context: Context, number: String): ContactInfo? =
+        if (number.isEmpty()) null else contactHelper.getContactInfo(context, number)
 
     private fun mapCallType(type: Int): CallLogType = when (type) {
         CallLog.Calls.INCOMING_TYPE -> CallLogType.Incoming

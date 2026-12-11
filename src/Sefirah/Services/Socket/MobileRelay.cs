@@ -26,7 +26,7 @@ internal sealed record MobileRelay(Uri Endpoint, string Token)
         NotificationInfo or NotificationAction or NotificationReply or ClearNotifications or
         TextMessage or ConversationInfo or ConversationsRequest or MessagesRequest or
         MessageIndex or MessageList or RemoveConversation or ContactInfo or
-        CallInfo or CallAction or DialResult or
+        CallInfo or CallAction or DialResult or CallLogInfo or
         ActionList or ActionInfo or
         PlaybackInfo or MediaAction or AudioDeviceInfo or AudioAction or AudioStreamState or
         RingerModeState or BluetoothState or PlaySound or
