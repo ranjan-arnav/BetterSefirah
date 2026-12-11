@@ -78,6 +78,9 @@ public sealed partial class CallsPage : Page
 
     private void Window_KeyDown(object sender, KeyRoutedEventArgs e)
     {
+        // Only for the dialer. What is typed into the search box must not end up in a call.
+        if (!ViewModel.ShowDialer || DialerPane.Visibility is Visibility.Collapsed || e.OriginalSource is TextBox) return;
+
         if (e.Key is VirtualKey.Back)
         {
             ViewModel.RemoveLastDialDigitCommand.Execute(null);
