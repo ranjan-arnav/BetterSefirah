@@ -159,6 +159,7 @@ public class MessageHandler(
 
                 case Disconnect:
                     sessionManager.DisconnectDevice(device, true);
+                    device.DisconnectedByPeer = true;
                     break;
 
                 default:

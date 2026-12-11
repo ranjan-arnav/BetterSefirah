@@ -12,7 +12,7 @@ using Sefirah.Utils.Serialization;
 
 namespace Sefirah.Services;
 
-public class NetworkService(
+public partial class NetworkService(
     Lazy<IMessageHandler> messageHandler,
     ILogger<NetworkService> logger,
     IDeviceManager deviceManager,
@@ -22,6 +22,7 @@ public class NetworkService(
 
     private Server? server;
     private bool isRunning;
+    private Task? relayMonitor;
 
     private static readonly IEnumerable<int> PORT_RANGE = Enumerable.Range(5150, 20); // 5150 to 5169
 
@@ -49,7 +50,11 @@ public class NetworkService(
     {
         if (isRunning) return;
 
-        ConnectionStatusChanged += ConnectionStatusChangedEvent;
+        if (relayMonitor is null)
+        {
+            ConnectionStatusChanged += ConnectionStatusChangedEvent;
+            relayMonitor = MonitorRelaysAsync();
+        }
 
         foreach (int port in PORT_RANGE)
         {
@@ -94,7 +99,7 @@ public class NetworkService(
         {
             await SendDeviceInfo(device);
 
-            if (device.DeviceSettings.AdbAutoConnect)
+            if (device.DeviceSettings.AdbAutoConnect && device.Client?.RelayDeviceId is null)
             {
                 await adbService.TryConnectTcp(device.Address, device.Model);
             }
@@ -117,6 +122,8 @@ public class NetworkService(
 
     public void DisconnectDevice(PairedDevice device, bool forcedDisconnect = false)
     {
+        device.DisconnectedByPeer = false;
+
         if (device.Session is not null)
         {
             DisconnectSession(device.Session, true);
@@ -142,6 +149,8 @@ public class NetworkService(
 
     public void SendMessage(Client client, SocketMessage message)
     {
+        if (client.RelayDeviceId is not null && !MobileRelay.Allows(message)) return;
+
         try
         {
             var bytes = EncodeMessage(message);
@@ -549,6 +558,8 @@ public class NetworkService(
 
     public void DisconnectClient(Client client, bool forcedDisconnect = false)
     {
+        if (client.RelayDeviceId is not null && !client.BeginRelayClose()) return;
+
         try
         {
             logger.Debug($"disconnecing client session: {client.Id}");
@@ -575,6 +586,11 @@ public class NetworkService(
         catch (Exception ex)
         {
             logger.Error($"Error disconnecting client", ex);
+        }
+        finally
+        {
+            if (client.RelayDeviceId is not null)
+                client.RelayEnded.TrySetResult();
         }
     }
 
@@ -677,6 +693,8 @@ public class NetworkService(
 
     private async void ConnectCore(PairedDevice device, IReadOnlyList<string> addresses)
     {
+        if (device.IsConnected && device.Client?.RelayDeviceId is not null) return;
+
         lock (connectingDeviceIds)
         {
             if (connectingDeviceIds.Contains(device.Id)) return;
@@ -698,7 +716,14 @@ public class NetworkService(
                 var clientContext = SslHelper.CreateSslContext(device.Certificate);
 
                 logger.Info($"Connecting to {address}:{device.Port}");
-                var client = new Client(clientContext, address, device.Port, this);
+                var client = new Client(clientContext, address, device.Port, this)
+                {
+                    OptionNoDelay = true,
+                    OptionKeepAlive = true,
+                    OptionTcpKeepAliveTime = 30,
+                    OptionTcpKeepAliveInterval = 5,
+                    OptionTcpKeepAliveRetryCount = 5,
+                };
                 var tcs = new TaskCompletionSource<bool>();
                 handshakeCompletion[client.Id] = tcs;
 
@@ -806,8 +831,12 @@ public class NetworkService(
 
             foreach (var socketMessage in GetMessagesFromBuffer(sb, logger))
             {
+                if (client.RelayDeviceId is not null && !MobileRelay.Allows(socketMessage))
+                    continue;
+
                 if (socketMessage is Authentication authMessage)
                 {
+                    if (client.RelayAuthenticated.Task.IsCompleted) continue;
                     var deviceAuth = StartAuth(client.Id);
                     AuthenticateClientAsync(client, authMessage, deviceAuth);
                     continue;
@@ -852,6 +881,15 @@ public class NetworkService(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (client.RelayDeviceId is { } relayDeviceId)
+            {
+                if (authMessage.DeviceId != relayDeviceId)
+                    throw new IOException("Relay peer identity did not match the paired device.");
+
+                await AuthenticateRelayClientAsync(client, relayDeviceId, cancellationToken);
+                return;
+            }
 
             IPEndPoint? endPoint = client.Socket.RemoteEndPoint as IPEndPoint;
             var address = endPoint?.Address.ToString();

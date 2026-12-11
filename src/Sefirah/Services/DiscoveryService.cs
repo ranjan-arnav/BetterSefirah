@@ -125,6 +125,14 @@ public class DiscoveryService(
 
             if (broadcast.DeviceId == localDevice?.DeviceId || address is null) return;
 
+            // A phone connected through the relay is on this network now. Answer it directly so it can switch to the local connection.
+            if (BroadcastMessage is { } reply &&
+                deviceManager.PairedDevices.FirstOrDefault(d => d.Id == broadcast.DeviceId) is { IsConnected: true, Session: null, Client.RelayDeviceId: not null })
+            {
+                udpClient?.Socket.SendTo(Encoding.UTF8.GetBytes(JsonMessageSerializer.Serialize(reply)), new IPEndPoint(address, DiscoveryPort));
+                return;
+            }
+
             sessionManager.Connect(broadcast.DeviceId, address.ToString(), broadcast.Port);
         }
         catch (Exception ex)

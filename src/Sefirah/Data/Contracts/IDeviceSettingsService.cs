@@ -4,6 +4,11 @@ namespace Sefirah.Data.Contracts;
 
 public interface IDeviceSettingsService : IBaseSettingsService, INotifyPropertyChanged
 {
+    string MobileRelayCode { get; set; }
+
+    /// <summary>Whether to reach the phone over Bluetooth when it is nearby and not on the local network.</summary>
+    bool BluetoothLink { get; set; }
+
     /// <summary>
     /// Gets the device ID this settings service is managing
     /// </summary>

@@ -5,6 +5,18 @@ namespace Sefirah.Services.Settings;
 
 internal sealed partial class DeviceSettingsService(string deviceId) : BaseDeviceAwareJsonSettings(deviceId), IDeviceSettingsService
 {
+    public string MobileRelayCode
+    {
+        get => Get(string.Empty);
+        set => Set(value);
+    }
+
+    public bool BluetoothLink
+    {
+        get => Get(true);
+        set => Set(value);
+    }
+
     public bool ClipboardReceive
     {
         get => Get(true);

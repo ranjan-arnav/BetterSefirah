@@ -40,7 +40,8 @@ public abstract partial class BaseRemoteDevice : ObservableObject
             var stringMessage = JsonMessageSerializer.Serialize(message);
             var messageBytes = Encoding.UTF8.GetBytes(stringMessage + "\n");
             Session?.SendAsync(messageBytes);
-            Client?.SendAsync(messageBytes);
+            if (Client is { } client && (client.RelayDeviceId is null || MobileRelay.Allows(message)))
+                client.SendAsync(messageBytes);
         }
         catch { }
     }

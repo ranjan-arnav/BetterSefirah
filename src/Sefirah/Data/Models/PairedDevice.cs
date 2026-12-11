@@ -86,6 +86,9 @@ public partial class PairedDevice : BaseRemoteDevice
         get => connectionStatus;
         set
         {
+            if (value.IsConnected)
+                ConnectedAt = Environment.TickCount64;
+
             if (SetProperty(ref connectionStatus, value))
             {
                 OnPropertyChanged(nameof(ConnectionStatusText));
@@ -106,6 +109,7 @@ public partial class PairedDevice : BaseRemoteDevice
         foreach (var entry in Addresses)
         {
             entry.IsConnected = IsConnected
+                && !IsOnRelay
                 && !string.IsNullOrEmpty(Address)
                 && entry.Address.Equals(Address, StringComparison.OrdinalIgnoreCase);
         }
@@ -117,6 +121,8 @@ public partial class PairedDevice : BaseRemoteDevice
         {
             return ConnectionStatus switch
             {
+                Connected when IsOnBluetooth => "BluetoothLinkConnected".GetLocalizedResource(),
+                Connected when IsOnRelay => "MobileRelayConnected".GetLocalizedResource(),
                 Connected => "Connected.Text".GetLocalizedResource(),
                 Connecting => "Connecting",
                 Disconnected => "Disconnected.Text".GetLocalizedResource(),
@@ -128,6 +134,24 @@ public partial class PairedDevice : BaseRemoteDevice
     public bool IsConnected => ConnectionStatus.IsConnected;
     public bool IsForcedDisconnect => ConnectionStatus.IsForcedDisconnect;
     public bool IsConnecting => ConnectionStatus.IsConnecting;
+
+    /// <summary>
+    /// Whether the last disconnect came from the phone, which also sends one when its service stops or it restarts.
+    /// </summary>
+    internal bool DisconnectedByPeer { get; set; }
+
+    internal long ConnectedAt { get; private set; }
+
+    /// <summary>Whether messages to the phone go through the relay, usually over its mobile data, or over Bluetooth.</summary>
+    internal bool IsOnRelay => Session is null && Client?.RelayDeviceId is not null;
+
+    internal bool IsOnBluetooth => IsOnRelay && Client!.IsBluetooth;
+
+    /// <summary>
+    /// A disconnect chosen on this PC keeps the relay off. After one from the phone, the phone decides when to return.
+    /// </summary>
+    internal bool BlocksRelay => IsForcedDisconnect && !DisconnectedByPeer;
+
     public bool IsConnectedOrConnecting => ConnectionStatus.IsConnectedOrConnecting;
 
     private BatteryState? batteryStatus;
