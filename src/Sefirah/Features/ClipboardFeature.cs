@@ -257,7 +257,7 @@ public class ClipboardFeature(
                         {
                             var preview = textContent.Trim();
                             if (preview.Length > 50)
-                                preview = $"{preview[..50]}…";
+                                preview = $"{preview[..(char.IsHighSurrogate(preview[49]) ? 49 : 50)]}…"; // Not half an emoji
 
                             platformNotificationHandler.ShowClipboardNotification(
                                 "ClipboardNotification.Title".GetLocalizedResource(),

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Sefirah.Utils;
 
 public static class ContactHelper
@@ -31,17 +33,13 @@ public static class ContactHelper
             return string.Empty;
         }
 
-        var words = displayName.Trim().Split(InitialSeparator, StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0)
-        {
-            return string.Empty;
-        }
+        // Whole characters as people see them. An emoji is two or more chars, and half of one isn't valid text.
+        var initials = displayName.Split(InitialSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => StringInfo.GetNextTextElement(word))
+            .ToList();
 
-        if (words.Length == 1)
-        {
-            return words[0][..1].ToUpperInvariant();
-        }
-
-        return string.Concat(words[0].AsSpan(0, 1), words[1].AsSpan(0, 1)).ToUpperInvariant();
+        // "Maa ❤️" is M, but a name of only emoji still gets its first one.
+        var letters = initials.Where(initial => char.IsLetterOrDigit(initial, 0)).Take(2).ToList();
+        return letters.Count > 0 ? string.Concat(letters).ToUpperInvariant() : initials.FirstOrDefault() ?? string.Empty;
     }
 }
