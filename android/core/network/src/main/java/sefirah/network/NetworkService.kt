@@ -64,6 +64,7 @@ import sefirah.domain.model.AddressEntry
 import sefirah.domain.model.Authentication
 import sefirah.domain.model.BaseRemoteDevice
 import sefirah.domain.model.ClipboardInfo
+import sefirah.domain.model.BatteryState
 import sefirah.domain.model.ConnectionDetails
 import sefirah.domain.model.ConnectionState
 import sefirah.domain.model.DeviceConnection
@@ -167,6 +168,8 @@ class NetworkService : Service() {
 
     private val connections = ConcurrentHashMap<String, DeviceConnection>()
     private val mobileRelay = MobileRelay()
+    private val wifiBoost by lazy { WifiBoost(this) }
+
     /** Runs [watchRelays] right away instead of at its next check. */
     private val relayWake = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var networkChanged = false
@@ -857,7 +860,7 @@ class NetworkService : Service() {
     private fun startListeningForDevice(connection: DeviceConnection) {
         connection.startListening(
             getDevice = { deviceManager.getDevice(it) },
-            onMessage = { device, message -> scope.launch { handleMessage(device, message) } },
+                if (!connection.isRelay && message !is BatteryState) wifiBoost.keepAwake()
             onClose = { closed ->
                 scope.launch {
                     val id = closed.deviceId
@@ -986,7 +989,9 @@ class NetworkService : Service() {
     }
 
     fun sendMessage(deviceId: String, message: SocketMessage): Boolean {
-        return connections[deviceId]?.sendMessage(message) ?: false
+        val connection = connections[deviceId] ?: return false
+        if (!connection.isRelay && message !is BatteryState) wifiBoost.keepAwake()
+        return connection.sendMessage(message)
     }
 
     override fun onDestroy() {
@@ -994,6 +999,7 @@ class NetworkService : Service() {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
         }
         scope.cancel()
+        wifiBoost.release()
         mobileRelay.close()
         serverAcceptJob?.cancel()
         try {
