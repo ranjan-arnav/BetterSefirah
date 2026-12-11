@@ -293,6 +293,13 @@ class NetworkService : Service() {
         }
 
         scope.launch { watchRelays() }
+        scope.launch {
+            BluetoothLink(this@NetworkService) { deviceManager.localDevice.deviceId }.listen(
+                certificateOf = { deviceManager.getPairedDevice(it)?.certificate },
+                awaitTurn = ::awaitBluetoothTurn,
+                authenticate = { id, socket -> handleIncomingConnection(socket, id, isBluetooth = true) }
+            )
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
         }
@@ -401,6 +408,19 @@ class NetworkService : Service() {
                 attempts[id] = RelayAttempt(code, job, now)
             }
             withTimeoutOrNull(MIN_RELAY_RETRY_MS) { relayWake.receive() }
+        }
+    }
+
+    /** Waits until there is no local connection to the PC. Bluetooth is slower than that, but better than the relay. */
+    private suspend fun awaitBluetoothTurn(deviceId: String) {
+        fun isWanted(device: PairedDevice?) = device != null && !device.connectionState.isForcedDisconnect &&
+            (!device.connectionState.isConnected || connections[deviceId]?.isDirect == false)
+
+        while (true) {
+            deviceManager.pairedDevices.first { devices -> isWanted(devices.firstOrNull { it.deviceId == deviceId }) }
+            // Let a local connection that is just being made win.
+            delay(BLUETOOTH_DELAY_MS)
+            if (isWanted(deviceManager.getPairedDevice(deviceId))) return
         }
     }
 
