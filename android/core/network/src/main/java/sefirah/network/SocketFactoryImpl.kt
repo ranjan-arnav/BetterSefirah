@@ -31,6 +31,8 @@ class SocketFactoryImpl @Inject constructor() : SocketFactory {
                     socket.connect(java.net.InetSocketAddress(address, port), CONNECT_TIMEOUT_MS)
                     (sslContext.socketFactory.createSocket(socket, address, port, true) as SSLSocket).apply {
                         keepAlive = true
+                        // Small messages must not wait for the previous one to be confirmed.
+                        tcpNoDelay = true
                         soTimeout = CONNECT_TIMEOUT_MS
                         startHandshake()
                         soTimeout = 0

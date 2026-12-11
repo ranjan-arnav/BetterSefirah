@@ -346,6 +346,7 @@ class NetworkService : Service() {
                         } ?: break
 
                         sslSocket.keepAlive = true
+                        sslSocket.tcpNoDelay = true
                         Log.d(TAG, "Accepted incoming connection from ${sslSocket.remoteSocketAddress}")
                         launch { handleIncomingConnection(sslSocket) }
                     } catch (e: Exception) {

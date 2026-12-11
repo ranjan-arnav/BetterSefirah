@@ -51,8 +51,8 @@ class DeviceConnection(
                 val channel = writeChannel ?: continue
                 val jsonMessage = MessageSerializer.serialize(message) ?: continue
                 try {
-                    channel.writeStringUtf8(jsonMessage)
-                    channel.writeStringUtf8("\n")
+                    // In one piece, or the end of the message travels on its own.
+                    channel.writeStringUtf8("$jsonMessage\n")
                     channel.flush()
                 } catch (e: CancellationException) {
                     throw e
