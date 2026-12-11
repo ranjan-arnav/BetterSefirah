@@ -838,7 +838,8 @@ class NetworkService : Service() {
     }
 
     suspend fun handleDeviceInfo(deviceInfo: DeviceInfo, device: PairedDevice) {
-        val updatedDevice = device.copy(
+        val current = deviceManager.getPairedDevice(device.deviceId) ?: return
+        val updatedDevice = current.copy(
             deviceName = deviceInfo.deviceName,
             avatar = deviceInfo.avatar
         )
@@ -858,9 +859,14 @@ class NetworkService : Service() {
      * Starts listening for messages from a device connection.
      */
     private fun startListeningForDevice(connection: DeviceConnection) {
+        // On a fast network many messages arrive together, and the last volume or song must also be the last one handled.
+        val inOrder = Dispatchers.IO.limitedParallelism(1)
         connection.startListening(
             getDevice = { deviceManager.getDevice(it) },
+            onMessage = { device, message ->
                 if (!connection.isRelay && message !is BatteryState) wifiBoost.keepAwake()
+                scope.launch(inOrder) { handleMessage(device, message) }
+            },
             onClose = { closed ->
                 scope.launch {
                     val id = closed.deviceId
