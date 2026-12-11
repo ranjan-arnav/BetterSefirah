@@ -222,7 +222,7 @@ public class NotificationHandler(
 
 
     /// <inheritdoc />
-    public Task ShowCallNotification(string title, string text, string tag, CallState callState, Uri? icon = null)
+    public Task ShowCallNotification(string title, string text, string tag, CallState callState, Uri? icon = null, (string DeviceId, string PhoneNumber)? ringingCall = null)
     {
         try
         {
@@ -233,8 +233,28 @@ public class NotificationHandler(
             var builder = new AppNotificationBuilder()
                 .AddText(title)
                 .AddText(text)
-                .SetTag(tag)
-                .SetAudioEvent(soundEvent);
+                .SetTag(tag);
+
+            if (ringingCall is { } call)
+            {
+                // Stays on screen and keeps ringing until it is used, or removed once the phone stops ringing.
+                builder.SetScenario(AppNotificationScenario.IncomingCall)
+                    .SetAudioEvent(soundEvent, AppNotificationAudioLooping.Loop)
+                    .AddButton(CreateButton(CallActionType.Answer, "CallAnswer", AppNotificationButtonStyle.Success))
+                    .AddButton(CreateButton(CallActionType.Decline, "CallDecline", AppNotificationButtonStyle.Critical));
+
+                AppNotificationButton CreateButton(CallActionType action, string label, AppNotificationButtonStyle style) =>
+                    new AppNotificationButton(label.GetLocalizedResource())
+                        .SetButtonStyle(style)
+                        .AddArgument("notificationType", ToastNotificationType.RemotePhoneCall)
+                        .AddArgument("action", action.ToString())
+                        .AddArgument("deviceId", call.DeviceId)
+                        .AddArgument("phoneNumber", call.PhoneNumber);
+            }
+            else
+            {
+                builder.SetAudioEvent(soundEvent);
+            }
 
             if (icon is not null)
             {
@@ -364,6 +384,10 @@ public class NotificationHandler(
                     HandleUpdateNotification(args);
                     break;
 
+                case ToastNotificationType.RemotePhoneCall:
+                    await HandleRemotePhoneCallNotificationAsync(args);
+                    break;
+
                 case ToastNotificationType.IncomingPhoneCall:
                     await HandleIncomingPhoneCallNotificationAsync(args);
                     break;
@@ -432,6 +456,17 @@ public class NotificationHandler(
                     }
                     break;
             }
+        }
+    }
+
+    private static async Task HandleRemotePhoneCallNotificationAsync(AppNotificationActivatedEventArgs args)
+    {
+        if (args.Arguments.TryGetValue("action", out var actionName) && Enum.TryParse<CallActionType>(actionName, out var action) &&
+            args.Arguments.TryGetValue("deviceId", out var deviceId))
+        {
+            // Empty when the caller withheld their number.
+            args.Arguments.TryGetValue("phoneNumber", out var phoneNumber);
+            await Ioc.Default.GetRequiredService<ICallFeature>().ControlRemoteCallAsync(deviceId, phoneNumber ?? string.Empty, action);
         }
     }
 

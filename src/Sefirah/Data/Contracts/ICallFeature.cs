@@ -10,6 +10,13 @@ public interface ICallFeature : IFeature
     /// </summary>
     Task HandleCallInfoAsync(PairedDevice device, CallInfo callInfo);
 
+    /// <summary>
+    /// Controls a call on the phone. The audio stays on the phone.
+    /// </summary>
+    /// <param name="callId">The phone number, or the ID of an app call.</param>
+    /// <returns>Whether the phone could be asked.</returns>
+    Task<bool> ControlRemoteCallAsync(string deviceId, string callId, CallActionType action);
+
     CallSessionViewModel? PrimaryCall { get; }
 
     CallSessionViewModel? SecondaryCall { get; }

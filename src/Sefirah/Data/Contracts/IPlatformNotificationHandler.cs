@@ -34,7 +34,10 @@ public interface IPlatformNotificationHandler
 
     void ShowFileTransferNotification(string notificationTitle, string progressTitle, string status, string transferId, uint notificationSequence, double progress);
 
-    Task ShowCallNotification(string title, string text, string tag, CallState callState, Uri? icon = null);
+    /// <summary>
+    /// Shows a call reported by a phone. <paramref name="ringingCall"/> adds Answer and Decline while it rings.
+    /// </summary>
+    Task ShowCallNotification(string title, string text, string tag, CallState callState, Uri? icon = null, (string DeviceId, string PhoneNumber)? ringingCall = null);
 
     /// <summary>
     /// incoming linked call with Accept / Decline actions.

@@ -866,6 +866,24 @@ input text %pwd%</value>
   <data name="AdbLocation" xml:space="preserve">
     <value>Adb location</value>
   </data>
+  <data name="CallAnswer" xml:space="preserve">
+    <value>Answer on phone</value>
+  </data>
+  <data name="CallDecline" xml:space="preserve">
+    <value>Decline</value>
+  </data>
+  <data name="CallIncomingVideo" xml:space="preserve">
+    <value>Incoming video call</value>
+  </data>
+  <data name="CallPhoneNotConnected" xml:space="preserve">
+    <value>Your phone isn't connected</value>
+  </data>
+  <data name="CallUseYourPhone" xml:space="preserve">
+    <value>Answer or decline the call on your phone.</value>
+  </data>
+  <data name="CallUnknownCaller" xml:space="preserve">
+    <value>Unknown caller</value>
+  </data>
   <data name="CallMissed" xml:space="preserve">
     <value>Missed call</value>
   </data>

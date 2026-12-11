@@ -13,6 +13,7 @@ namespace Sefirah.Data.Models;
 [JsonDerivedType(typeof(AudioStreamState), nameof(AudioStreamState))]
 [JsonDerivedType(typeof(BatteryState), nameof(BatteryState))]
 [JsonDerivedType(typeof(BluetoothState), nameof(BluetoothState))]
+[JsonDerivedType(typeof(CallAction), nameof(CallAction))]
 [JsonDerivedType(typeof(CallInfo), nameof(CallInfo))]
 [JsonDerivedType(typeof(CallLogInfo), nameof(CallLogInfo))]
 [JsonDerivedType(typeof(ClearNotifications), nameof(ClearNotifications))]
@@ -136,6 +137,32 @@ public class CallInfo : SocketMessage
     public required string PhoneNumber { get; set; }
 
     public ContactInfo? ContactInfo { get; set; }
+
+    /// <summary>Whether the phone accepts <see cref="CallAction"/> for this call.</summary>
+    public bool CanControl { get; set; }
+
+    public bool IsMuted { get; set; }
+
+    /// <summary>Set for calls in apps like WhatsApp, which have no phone number. The properties below belong to those.</summary>
+    public string? CallId { get; set; }
+
+    public string? AppName { get; set; }
+
+    public string? CallerName { get; set; }
+
+    public string? CallerPhoto { get; set; }
+
+    public bool IsVideo { get; set; }
+}
+
+/// <summary>Asks the phone to act on the call from <see cref="PhoneNumber"/>, or the app call with <see cref="CallId"/>.</summary>
+public class CallAction : SocketMessage
+{
+    public string? CallId { get; set; }
+
+    public required string PhoneNumber { get; set; }
+
+    public CallActionType ActionType { get; set; }
 }
 
 /// <summary>An image from a <see cref="ClipboardInfo"/> has arrived.</summary>

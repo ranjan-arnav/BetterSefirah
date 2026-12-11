@@ -73,6 +73,19 @@ public enum CallState
 {
     Ringing,
     InProgress,
+    MissedCall,
+    /// <summary>The call is over, and the user took or declined it.</summary>
+    Ended
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CallActionType
+{
+    Answer,
+    Decline,
+    End,
+    Mute,
+    Unmute
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

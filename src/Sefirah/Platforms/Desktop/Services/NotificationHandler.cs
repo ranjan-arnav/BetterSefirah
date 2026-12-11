@@ -138,7 +138,7 @@ public class NotificationHandler(
     public Task ShowCallNotification(string callId, string transportDeviceId, string title, string subtitle, Uri? icon = null) =>
         Task.CompletedTask;
 
-    public async Task ShowCallNotification(string title, string text, string tag, Data.Enums.CallState callState, Uri? icon = null)
+    public async Task ShowCallNotification(string title, string text, string tag, Data.Enums.CallState callState, Uri? icon = null, (string DeviceId, string PhoneNumber)? ringingCall = null)
     {
         if (!await EnsureInitializedAsync() || _notifications is null)
             return;

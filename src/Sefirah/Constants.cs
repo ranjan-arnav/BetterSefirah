@@ -24,6 +24,7 @@ public static class Constants
         public const string Clipboard = "Clipboard";
         public const string Update = "Update";
         public const string IncomingPhoneCall = "IncomingPhoneCall";
+        public const string RemotePhoneCall = "RemotePhoneCall";
     }
     public static class LocalSettings
     {
