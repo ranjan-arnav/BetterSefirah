@@ -3,8 +3,10 @@ using CommunityToolkit.WinUI;
 using Microsoft.UI.Dispatching;
 using Sefirah.Data.Models;
 using Sefirah.Helpers;
+using Sefirah.Platforms.Windows.Helpers;
 using Windows.Media;
 using Windows.Media.Control;
+using Windows.Storage.Streams;
 
 namespace Sefirah.Platforms.Windows.Features;
 
@@ -17,6 +19,17 @@ public class MediaFeature(
     private readonly ConcurrentDictionary<string, GlobalSystemMediaTransportControlsSession> activeSessions = [];
     private GlobalSystemMediaTransportControlsSessionManager? manager;
     private readonly Dictionary<string, double> lastTimelinePosition = [];
+
+    /// <summary>The position last sent, by session. The phone counts on from there by itself.</summary>
+    private readonly ConcurrentDictionary<string, (double Position, long SentAt)> sentPositions = [];
+
+    // Originals can be several megabytes, and the phone decodes the picture each time something changes.
+    private const uint ArtSize = 512;
+    private const uint DistantArtSize = 320;
+
+    /// <summary>Counts the changes of each session. Apps announce a new song in several steps.</summary>
+    private readonly ConcurrentDictionary<string, int> changes = [];
+    private static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(150);
 
     /// <inheritdoc/>
     public async Task InitializeAsync()
@@ -222,6 +235,10 @@ public class MediaFeature(
     {
         try
         {
+            var change = changes.AddOrUpdate(session.SourceAppUserModelId, 1, (_, count) => count + 1);
+            await Task.Delay(SettleTime);
+            if (changes.GetValueOrDefault(session.SourceAppUserModelId) != change) return;
+
             await dispatcher.EnqueueAsync(async () =>
             {
                 var playbackSession = await GetPlaybackSessionAsync(session);
@@ -263,7 +280,8 @@ public class MediaFeature(
             };
 
             if (mediaProperties.Thumbnail is not null)
-                playbackSession.Thumbnail = await mediaProperties.Thumbnail.ToBase64Async();
+                playbackSession.Thumbnail = await ToSmallBase64Async(mediaProperties.Thumbnail,
+                    deviceManager.PairedDevices.Any(device => device.IsConnected && device.IsOnRelay) ? DistantArtSize : ArtSize);
 
             return playbackSession;
         }
@@ -274,10 +292,39 @@ public class MediaFeature(
         }
     }
 
+    /// <summary>Leaves out progress the phone can work out itself, so playback doesn't keep it busy all the time.</summary>
+    private bool IsNeeded(PlaybackInfo playback)
+    {
+        if (playback.Position is not { } position) return true;
+
+        var now = Environment.TickCount64;
+        if (playback.InfoType is PlaybackInfoType.TimelineUpdate && sentPositions.TryGetValue(playback.Source, out var last) &&
+            Math.Abs(last.Position + (now - last.SentAt) - position) < 3000)
+            return false;
+
+        sentPositions[playback.Source] = (position, now);
+        return true;
+    }
+
+    private static async Task<string> ToSmallBase64Async(IRandomAccessStreamReference image, uint size)
+    {
+        try
+        {
+            using var source = await image.OpenReadAsync();
+            return Convert.ToBase64String(await ImageShrinker.ShrinkAsync(source, size, 0.8));
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
+    }
+
     private void SendPlaybackData(PlaybackInfo playbackSession)
     {
         try
         {
+            if (!IsNeeded(playbackSession)) return;
+
             foreach (var device in deviceManager.PairedDevices)
             {
                 if (device.IsConnected && device.DeviceSettings.MediaSessionSend)
