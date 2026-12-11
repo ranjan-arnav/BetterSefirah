@@ -17,6 +17,13 @@ public interface ICallFeature : IFeature
     /// <returns>Whether the phone could be asked.</returns>
     Task<bool> ControlRemoteCallAsync(string deviceId, string callId, CallActionType action);
 
+    /// <summary>
+    /// Calls a number with Windows' Bluetooth line when it works, which brings the audio to this PC, or else on the phone.
+    /// </summary>
+    Task DialAsync(string phoneNumber);
+
+    void HandleDialResult(PairedDevice device, DialResult result);
+
     CallSessionViewModel? PrimaryCall { get; }
 
     CallSessionViewModel? SecondaryCall { get; }

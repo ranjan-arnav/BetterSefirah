@@ -85,7 +85,18 @@ public enum CallActionType
     Decline,
     End,
     Mute,
-    Unmute
+    Unmute,
+    /// <summary>Calls a number. The phone replies with a <see cref="DialResult"/>.</summary>
+    Dial
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum DialStatus
+{
+    Started,
+    /// <summary>Calls are turned off for this PC, or the phone app may not make them.</summary>
+    NotAllowed,
+    Failed
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

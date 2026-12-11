@@ -16,5 +16,6 @@ public interface IPhoneLineService
 
     Task SelectBluetoothPhoneAsync(string transportId);
 
-    Task DialAsync(string phoneNumber, CancellationToken cancellationToken = default);
+    /// <returns>Whether Windows is making the call.</returns>
+    Task<bool> DialAsync(string phoneNumber, CancellationToken cancellationToken = default);
 }

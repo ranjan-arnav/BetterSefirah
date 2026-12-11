@@ -446,10 +446,10 @@
                         </RepeatButton>
                     </Grid>
                     <Button
-                        Content="{helpers:ResourceString Name=ChooseBluetoothPhone}"
+                        Content="{x:Bind ViewModel.DialerSetupButtonText, Mode=OneWay}"
                         Command="{x:Bind ViewModel.BeginPairBluetoothCommand}"
                         HorizontalAlignment="Center"
-                        Visibility="{x:Bind ViewModel.IsStandaloneCalling, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        Visibility="{x:Bind ViewModel.ShowBluetoothSetupButton, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </StackPanel>
             </Grid>
         </Grid>

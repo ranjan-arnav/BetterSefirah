@@ -11,6 +11,8 @@ public sealed partial class CallsPageViewModel : BaseViewModel
     #region Services
     private readonly IPhoneLineService phoneLineService = Ioc.Default.GetRequiredService<IPhoneLineService>();
     private readonly IBluetoothPairingService bluetoothPairingService = Ioc.Default.GetRequiredService<IBluetoothPairingService>();
+    private readonly ICallFeature callFeature = Ioc.Default.GetRequiredService<ICallFeature>();
+    private readonly ISessionManager sessionManager = Ioc.Default.GetRequiredService<ISessionManager>();
     private readonly IDeviceManager deviceManager = Ioc.Default.GetRequiredService<IDeviceManager>();
     private readonly CallLogRepository callLogRepository = Ioc.Default.GetRequiredService<CallLogRepository>();
     private readonly ContactRepository contactRepository = Ioc.Default.GetRequiredService<ContactRepository>();
@@ -26,6 +28,7 @@ public sealed partial class CallsPageViewModel : BaseViewModel
     public bool ShowCallLogList => !IsLoadingCallLogs && CallLogs.Count > 0;
     public string BluetoothSetupDescription => (IsStandaloneCalling ? "StandaloneBluetoothInstructions" : "BluetoothPairing/Description").GetLocalizedResource();
     public string BluetoothSetupButtonText => (IsStandaloneCalling ? "ChooseBluetoothPhone" : "BluetoothPairingAction").GetLocalizedResource();
+    public string DialerSetupButtonText => (IsStandaloneCalling ? "ChooseBluetoothPhone" : "CallWithPcAudio").GetLocalizedResource();
 
     [ObservableProperty]
     public partial bool ShowCallingUnsupportedPanel { get; set; }
@@ -35,6 +38,10 @@ public sealed partial class CallsPageViewModel : BaseViewModel
 
     [ObservableProperty]
     public partial bool ShowDialer { get; set; }
+
+    /// <summary>Below the dialer, to choose or pair a phone for calls with the audio on this PC.</summary>
+    [ObservableProperty]
+    public partial bool ShowBluetoothSetupButton { get; set; }
 
     [ObservableProperty]
     public partial bool ShowBluetoothEnablePanel { get; set; }
@@ -86,6 +93,7 @@ public sealed partial class CallsPageViewModel : BaseViewModel
         PhoneNumber = string.Empty;
         deviceManager.ActiveDeviceChanged += OnActiveDeviceChanged;
         phoneLineService.LineStatusChanged += OnLineStatusChanged;
+        sessionManager.ConnectionStatusChanged += OnConnectionStatusChanged;
         callLogRepository.CallLogUpdated += OnCallLogUpdated;
         LoadCallLogs();
         ApplyCallingLineStatus(phoneLineService.LineStatus);
@@ -97,6 +105,12 @@ public sealed partial class CallsPageViewModel : BaseViewModel
         App.MainWindow.DispatcherQueue.EnqueueAsync(() => ApplyCallingLineStatus(status));
     }
 
+    private void OnConnectionStatusChanged(object? sender, PairedDevice device)
+    {
+        if (device.Id == ActiveDevice?.Id)
+            App.MainWindow.DispatcherQueue.EnqueueAsync(() => ApplyCallingLineStatus(phoneLineService.LineStatus));
+    }
+
     private void OnActiveDeviceChanged(object? sender, PairedDevice? activeDevice)
     {
         App.MainWindow.DispatcherQueue.EnqueueAsync(() => 
@@ -106,6 +120,8 @@ public sealed partial class CallsPageViewModel : BaseViewModel
             OnPropertyChanged(nameof(ShowCallLogEmpty));
             OnPropertyChanged(nameof(BluetoothSetupDescription));
             OnPropertyChanged(nameof(BluetoothSetupButtonText));
+            OnPropertyChanged(nameof(DialerSetupButtonText));
+            ApplyCallingLineStatus(phoneLineService.LineStatus);
             LoadCallLogs();
             ClearDialContactVisual();
         });
@@ -182,6 +198,15 @@ public sealed partial class CallsPageViewModel : BaseViewModel
         ShowDialer = false;
         IsCallingSetupError = false;
         ShowCallingUnsupportedPanel = false;
+        ShowBluetoothSetupButton = IsStandaloneCalling;
+
+        // Without the Bluetooth line, the phone makes the call itself and keeps the audio.
+        if (ActiveDevice is { IsConnected: true })
+        {
+            ShowDialer = true;
+            ShowBluetoothSetupButton = status is CallingLineStatus.DeviceNotPaired or CallingLineStatus.TransportMissing;
+            return;
+        }
 
         switch (status)
         {
@@ -249,7 +274,7 @@ public sealed partial class CallsPageViewModel : BaseViewModel
 
     public async Task DialAsync()
     {
-        await phoneLineService.DialAsync(PhoneNumber);
+        await callFeature.DialAsync(PhoneNumber);
     }
 
     public void ToggleSelectingCallLog(CallLog callLog)
@@ -273,7 +298,7 @@ public sealed partial class CallsPageViewModel : BaseViewModel
         var number = callLog.CallContact.Address;
         if (string.IsNullOrWhiteSpace(number)) return;
 
-        await phoneLineService.DialAsync(number);
+        await callFeature.DialAsync(number);
     }
 
     [RelayCommand]

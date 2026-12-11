@@ -279,6 +279,76 @@ public class CallFeature(
         return true;
     }
 
+    private static readonly TimeSpan DialTime = TimeSpan.FromSeconds(8);
+
+    /// <summary>The phone reports the call about this long after it starts. Another click until then is not another call.</summary>
+    private static readonly TimeSpan RedialTime = TimeSpan.FromSeconds(3);
+
+    private int isDialing;
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<DialStatus>> dialResults = new();
+
+    public async Task DialAsync(string phoneNumber)
+    {
+        phoneNumber = phoneNumber.Trim();
+        if (phoneNumber.Length == 0 || Interlocked.Exchange(ref isDialing, 1) == 1) return;
+
+        try
+        {
+            if (await phoneLineService.DialAsync(phoneNumber) || deviceManager.ActiveDevice is not { } device) return;
+
+            var problem = await DialOnPhoneAsync(device, phoneNumber);
+            if (problem is null)
+            {
+                await Task.Delay(RedialTime);
+                return;
+            }
+
+            logger.Warn($"The phone did not make the call: {problem}");
+            await platformNotificationHandler.ShowCallNotification("CallNotMade".GetLocalizedResource(),
+                problem.GetLocalizedResource(), $"dial_{device.Id}", CallState.MissedCall);
+        }
+        catch (Exception ex)
+        {
+            logger.Error("Could not make the call", ex);
+        }
+        finally
+        {
+            Volatile.Write(ref isDialing, 0);
+        }
+    }
+
+    /// <returns>The resource that says what went wrong, or null.</returns>
+    private async Task<string?> DialOnPhoneAsync(PairedDevice device, string phoneNumber)
+    {
+        if (!device.IsConnected) return "CallPhoneNotConnected";
+
+        var result = new TaskCompletionSource<DialStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+        dialResults[device.Id] = result;
+        try
+        {
+            device.SendMessage(new CallAction { PhoneNumber = phoneNumber, ActionType = CallActionType.Dial });
+            return await result.Task.WaitAsync(DialTime) switch
+            {
+                DialStatus.Started => null,
+                DialStatus.NotAllowed => "CallNotAllowedOnPhone",
+                _ => "CallFailedOnPhone",
+            };
+        }
+        catch (TimeoutException)
+        {
+            return "CallNoAnswerFromPhone";
+        }
+        finally
+        {
+            dialResults.TryRemove(device.Id, out _);
+        }
+    }
+
+    public void HandleDialResult(PairedDevice device, DialResult result)
+    {
+        if (dialResults.TryGetValue(device.Id, out var pending)) pending.TrySetResult(result.Status);
+    }
+
     private static string BuildCallTag(string deviceId, string callId) => $"call_{deviceId}_{callId}";
 
     private async void OnPhoneLineCallStateChanged(object? sender, IPhoneCall call)

@@ -223,17 +223,20 @@ public sealed class PhoneLineService(
             CheckActiveCalls(line);
     }
 
-    public async Task DialAsync(string phoneNumber, CancellationToken cancellationToken = default)
+    public async Task<bool> DialAsync(string phoneNumber, CancellationToken cancellationToken = default)
     {
+        if (LineStatus is not CallingLineStatus.Ready || string.IsNullOrWhiteSpace(phoneNumber)) return false;
+
+        // The line still looks ready after the phone left or Windows lost it.
+        await RefreshStateAsync(cancellationToken);
         var transportId = ActiveTransportId;
-        if (LineStatus is not CallingLineStatus.Ready || string.IsNullOrWhiteSpace(phoneNumber) || string.IsNullOrEmpty(transportId))
-            return;
+        if (LineStatus is not CallingLineStatus.Ready || string.IsNullOrEmpty(transportId)) return false;
 
         var line = FindLineByTransport(transportId);
         if (line is null)
         {
             logger.Debug($"No dialable line for transport {transportId}");
-            return;
+            return false;
         }
 
         try
@@ -242,7 +245,7 @@ public sealed class PhoneLineService(
             {
                 // contract v5
                 line.Dial(phoneNumber, phoneNumber);
-                return;
+                return true;
             }
 
             var result = await line.DialWithResultAsync(phoneNumber, phoneNumber);
@@ -250,16 +253,18 @@ public sealed class PhoneLineService(
 
             if (phoneCall is null)
             {
-                logger.Warn($"DialWithResultAsync succeeded but returned null call for {phoneNumber}");
-                return;
+                logger.Warn($"Windows could not make the call ({result.DialCallStatus})");
+                return false;
             }
 
-            await phoneCall.ChangeAudioDeviceAsync(PhoneCallAudioDevice.LocalDevice);
             CallStateChanged?.Invoke(this, new PhoneCall(phoneCall, transportId));
+            await phoneCall.ChangeAudioDeviceAsync(PhoneCallAudioDevice.LocalDevice);
+            return true;
         }
         catch (Exception ex)
         {
             logger.Error("DialAsync failed", ex);
+            return false;
         }
     }
 

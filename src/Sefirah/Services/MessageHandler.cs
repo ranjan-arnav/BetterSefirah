@@ -141,6 +141,10 @@ public class MessageHandler(
                     await callFeature.HandleCallInfoAsync(device, callInfo);
                     break;
 
+                case DialResult dialResult:
+                    callFeature.HandleDialResult(device, dialResult);
+                    break;
+
                 case CallLogInfo callLogInfo:
                     await callLogRepository.SaveCallLogAsync(device.Id, callLogInfo);
                     break;

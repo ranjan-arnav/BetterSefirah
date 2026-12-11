@@ -23,6 +23,7 @@ namespace Sefirah.Data.Models;
 [JsonDerivedType(typeof(ConversationInfo), nameof(ConversationInfo))]
 [JsonDerivedType(typeof(ConversationsRequest), nameof(ConversationsRequest))]
 [JsonDerivedType(typeof(DeviceInfo), nameof(DeviceInfo))]
+[JsonDerivedType(typeof(DialResult), nameof(DialResult))]
 [JsonDerivedType(typeof(Disconnect), nameof(Disconnect))]
 [JsonDerivedType(typeof(DndState), nameof(DndState))]
 [JsonDerivedType(typeof(ClipboardTransfer), nameof(ClipboardTransfer))]
@@ -168,6 +169,12 @@ public class CallAction : SocketMessage
     public required string PhoneNumber { get; set; }
 
     public CallActionType ActionType { get; set; }
+}
+
+/// <summary>Whether the phone is calling the number from a <see cref="CallAction"/>.</summary>
+public class DialResult : SocketMessage
+{
+    public DialStatus Status { get; set; }
 }
 
 /// <summary>An image from a <see cref="ClipboardInfo"/> has arrived.</summary>

@@ -914,6 +914,21 @@ input text %pwd%</value>
   <data name="CallAudioOnPhone" xml:space="preserve">
     <value>Audio is on your phone</value>
   </data>
+  <data name="CallNotMade" xml:space="preserve">
+    <value>The call wasn't made</value>
+  </data>
+  <data name="CallNotAllowedOnPhone" xml:space="preserve">
+    <value>On your phone, open this PC's device settings in Sefirah and turn on Call notifier.</value>
+  </data>
+  <data name="CallFailedOnPhone" xml:space="preserve">
+    <value>Your phone couldn't make the call. Try again from your phone.</value>
+  </data>
+  <data name="CallNoAnswerFromPhone" xml:space="preserve">
+    <value>Your phone didn't answer. Make sure Sefirah on it is up to date, then try again.</value>
+  </data>
+  <data name="CallWithPcAudio" xml:space="preserve">
+    <value>Set up Bluetooth to talk on this PC</value>
+  </data>
   <data name="CallPhoneNotConnected" xml:space="preserve">
     <value>Your phone isn't connected</value>
   </data>
