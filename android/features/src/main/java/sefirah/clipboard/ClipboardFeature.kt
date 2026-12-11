@@ -93,6 +93,9 @@ class ClipboardFeature @Inject constructor(
         }
     }
 
+    /** It watches the clipboard of this phone, whatever the connection. */
+    override suspend fun onReconnect(deviceId: String) = Unit
+
     override suspend fun onStop(deviceId: String) {
         if (enabledDevices.isNotEmpty()) return
         clipboardManager.removePrimaryClipChangedListener(clipChangedListener)

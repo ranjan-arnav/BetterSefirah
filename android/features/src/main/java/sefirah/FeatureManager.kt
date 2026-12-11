@@ -22,7 +22,7 @@ class FeatureManager @Inject constructor(
     /** Connected: enable features whose prefs + permissions allow. */
     suspend fun onConnect(deviceId: String) {
         val prefs = preferencesRepository.preferenceSettings(deviceId).first()
-        apply(deviceId, prefs)
+        apply(deviceId, prefs, isNewConnection = true)
     }
 
     /** Back on the local network without disconnecting: let the features that need it start over in [onConnect]. */
@@ -48,11 +48,11 @@ class FeatureManager @Inject constructor(
         apply(deviceId, preferencesRepository.preferenceSettings(deviceId).first())
     }
 
-    private suspend fun apply(deviceId: String, prefs: DevicePreferences) {
+    private suspend fun apply(deviceId: String, prefs: DevicePreferences, isNewConnection: Boolean = false) {
         withContext(Dispatchers.IO) {
             features.forEach { feature ->
                 if (feature.isPrefEnabled(prefs) && feature.hasPermissions()) {
-                    feature.enable(deviceId)
+                    feature.enable(deviceId, isNewConnection)
                 } else {
                     feature.disable(deviceId)
                 }

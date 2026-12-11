@@ -13,8 +13,11 @@ abstract class BoundFeature(
 
     protected abstract suspend fun onStop()
 
-    final override suspend fun enable(deviceId: String) = lifecycleMutex.withLock {
-        if (deviceId in enabledDevices) return@withLock
+    final override suspend fun enable(deviceId: String, isNewConnection: Boolean) = lifecycleMutex.withLock {
+        if (deviceId in enabledDevices) {
+            if (isNewConnection) onReconnect(deviceId)
+            return@withLock
+        }
         if (enabledDevices.isEmpty()) {
             onStart()
         }

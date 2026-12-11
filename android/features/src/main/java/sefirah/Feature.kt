@@ -42,9 +42,18 @@ abstract class Feature(
      */
     protected open suspend fun onStop(deviceId: String) {}
 
-    /** Mark [deviceId] active and run start hooks. Idempotent if already enabled. */
-    open suspend fun enable(deviceId: String) = lifecycleMutex.withLock {
-        if (deviceId in enabledDevices) return@withLock
+    /**
+     * Called when [deviceId] has a new connection without having been inactive, such as after a change from Bluetooth to
+     * Wi-Fi. Whatever was sent in between may be lost.
+     */
+    protected open suspend fun onReconnect(deviceId: String) = onStart(deviceId)
+
+    /** Mark [deviceId] active and run start hooks. Idempotent if already enabled, unless the connection is new. */
+    open suspend fun enable(deviceId: String, isNewConnection: Boolean = false) = lifecycleMutex.withLock {
+        if (deviceId in enabledDevices) {
+            if (isNewConnection) onReconnect(deviceId)
+            return@withLock
+        }
         enabledDevices.add(deviceId)
         onStart(deviceId)
     }
