@@ -24,6 +24,18 @@ fun bitmapToBase64(bitmap: Bitmap): String {
     return Base64.encodeToString(byteArray, Base64.NO_WRAP)
 }
 
+/** A small JPEG of [base64], for sending over mobile data. Null if it isn't an image. */
+fun shrinkBase64Image(base64: String, maxSize: Int = 320): String? {
+    val bitmap = base64ToBitmap(base64) ?: return null
+    val scale = minOf(1f, maxSize.toFloat() / maxOf(bitmap.width, bitmap.height))
+    val small = Bitmap.createScaledBitmap(
+        bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true
+    )
+    val outputStream = ByteArrayOutputStream()
+    small.compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
+    return Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+}
+
 /** About three seconds over Bluetooth, which manages 60 to 100 KB per second next to Wi-Fi and headphones. */
 const val BLUETOOTH_IMAGE_BYTES = 220 * 1024
 

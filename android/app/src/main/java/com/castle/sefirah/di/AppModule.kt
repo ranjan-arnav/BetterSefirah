@@ -18,6 +18,7 @@ import sefirah.Feature
 import sefirah.actions.ActionFeature
 import sefirah.clipboard.ClipboardFeature
 import sefirah.communication.call.CallLogFeature
+import sefirah.communication.call.AppCallFeature
 import sefirah.communication.call.CallStateFeature
 import sefirah.communication.sms.SmsFeature
 import sefirah.domain.interfaces.DeviceManager
@@ -73,6 +74,10 @@ internal abstract class AppModule {
     @Binds
     @IntoSet
     abstract fun bindCallStateFeature(feature: CallStateFeature): Feature
+
+    @Binds
+    @IntoSet
+    abstract fun bindAppCallFeature(feature: AppCallFeature): Feature
 
     @Binds
     @IntoSet
