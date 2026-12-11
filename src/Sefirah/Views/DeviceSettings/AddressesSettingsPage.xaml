@@ -83,6 +83,19 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
+
+            <TextBlock FontSize="16" Text="{helpers:ResourceString Name=BluetoothLinkTitle}" />
+            <TextBlock TextWrapping="Wrap" Text="{helpers:ResourceString Name=BluetoothLinkSummary}" />
+            <ToggleSwitch x:Name="BluetoothLinkSwitch" Toggled="OnBluetoothLinkToggled" />
+
+            <TextBlock FontSize="16" Text="{helpers:ResourceString Name=MobileRelayTitle}" />
+            <TextBlock TextWrapping="Wrap" Text="{helpers:ResourceString Name=MobileRelaySummary}" />
+            <PasswordBox x:Name="RelayCodeBox" PlaceholderText="{helpers:ResourceString Name=MobileRelayCodePlaceholder}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Click="OnSaveRelay" Content="{helpers:ResourceString Name=MobileRelaySave}" />
+                <Button Click="OnDisableRelay" Content="{helpers:ResourceString Name=MobileRelayDisable}" />
+            </StackPanel>
+            <TextBlock x:Name="RelayStatus" TextWrapping="Wrap" />
         </StackPanel>
     </ScrollViewer>
 </Page>

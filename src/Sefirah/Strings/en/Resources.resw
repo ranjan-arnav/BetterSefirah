@@ -1148,8 +1148,38 @@ input text %pwd%</value>
   <data name="CloudFilesContextMenu.KeepOnDevice" xml:space="preserve">
     <value>Keep on this device</value>
   </data>
+  <data name="BluetoothLinkTitle" xml:space="preserve">
+    <value>Bluetooth</value>
+  </data>
+  <data name="BluetoothLinkSummary" xml:space="preserve">
+    <value>Connect over Bluetooth when your phone is nearby but not on the same network. Pair it with this PC in Windows Bluetooth settings first.</value>
+  </data>
   <data name="BluetoothLinkConnected" xml:space="preserve">
     <value>Connected over Bluetooth</value>
+  </data>
+  <data name="MobileRelayTitle" xml:space="preserve">
+    <value>Mobile data relay</value>
+  </data>
+  <data name="MobileRelaySummary" xml:space="preserve">
+    <value>Reach your phone from any network, over mobile data too. Use the same relay code on your paired phone and PC.</value>
+  </data>
+  <data name="MobileRelayCodePlaceholder" xml:space="preserve">
+    <value>Paste the relay code</value>
+  </data>
+  <data name="MobileRelaySave" xml:space="preserve">
+    <value>Save relay</value>
+  </data>
+  <data name="MobileRelayDisable" xml:space="preserve">
+    <value>Disable relay</value>
+  </data>
+  <data name="MobileRelayDisabled" xml:space="preserve">
+    <value>Relay disabled.</value>
+  </data>
+  <data name="MobileRelayConfigured" xml:space="preserve">
+    <value>Relay configured.</value>
+  </data>
+  <data name="MobileRelayInvalidCode" xml:space="preserve">
+    <value>Enter a valid relay code.</value>
   </data>
   <data name="MobileRelayConnected" xml:space="preserve">
     <value>Relay connected</value>
