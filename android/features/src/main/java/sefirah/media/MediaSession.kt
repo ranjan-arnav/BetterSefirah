@@ -3,7 +3,7 @@ package sefirah.media
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
-import sefirah.common.util.bitmapToBase64
+import sefirah.common.util.bitmapToSmallBase64
 import sefirah.domain.model.PlaybackInfo
 import sefirah.domain.model.PlaybackInfoType
 
@@ -12,6 +12,10 @@ internal class MediaSession(
     val appName: String
 ) {
     val packageName: String get() = controller.packageName
+
+    private companion object {
+        const val ART_SIZE = 400
+    }
 
     fun isPlaying(): Boolean {
         val state = controller.playbackState ?: return false
@@ -91,8 +95,8 @@ internal class MediaSession(
     fun toPlaybackSession(playbackInfoType: PlaybackInfoType = PlaybackInfoType.PlaybackInfo): PlaybackInfo {
         val metadata = controller.metadata
         val thumbnail = try {
-            metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)?.let { bitmapToBase64(it) }
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)?.let { bitmapToBase64(it) }
+            metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)?.let { bitmapToSmallBase64(it, ART_SIZE) }
+                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)?.let { bitmapToSmallBase64(it, ART_SIZE) }
         } catch (e: Exception) {
             null
         }

@@ -78,6 +78,27 @@ fun shrinkImage(image: ByteArray, maxSize: Int = Int.MAX_VALUE, maxPixels: Int =
     null
 }
 
+private fun scaleDown(bitmap: Bitmap, maxSize: Int): Bitmap {
+    val largest = maxOf(bitmap.width, bitmap.height)
+    if (largest <= maxSize) return bitmap
+
+    // Those in graphics memory can't be drawn from.
+    val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+        bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return bitmap
+    } else {
+        bitmap
+    }
+    val scale = maxSize.toFloat() / largest
+    return source.scale((source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1))
+}
+
+/** Album art, which is many times smaller as a JPEG. */
+fun bitmapToSmallBase64(bitmap: Bitmap, maxSize: Int): String {
+    val outputStream = ByteArrayOutputStream()
+    scaleDown(bitmap, maxSize).compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
+    return Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+}
+
 fun drawableToBitmap(drawable: Drawable): Bitmap {
     if (drawable is BitmapDrawable) {
         return drawable.bitmap
@@ -89,8 +110,8 @@ fun drawableToBitmap(drawable: Drawable): Bitmap {
     return bitmap
 }
 
-fun drawableToBase64(drawable: Drawable): String? {
-    val bitmap =  drawableToBitmap(drawable)
+fun drawableToBase64(drawable: Drawable, maxSize: Int = Int.MAX_VALUE): String? {
+    val bitmap = scaleDown(drawableToBitmap(drawable), maxSize)
     val outputStream = ByteArrayOutputStream()
     bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
     val byteArray = outputStream.toByteArray()

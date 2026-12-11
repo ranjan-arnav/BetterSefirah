@@ -16,6 +16,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sefirah.common.util.isNotificationListenerEnabled
 import sefirah.BoundFeature
@@ -41,7 +43,9 @@ class PlaybackFeature @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
 ) : BoundFeature(deviceManager), NotificationCallback {
     private val tag = "MediaSessionTracker"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // One at a time, so that a song can't arrive after the pause that follows it.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val pendingMetadata = ConcurrentHashMap<String, Job>()
     
     private var mediaSessionManager: MediaSessionManager? = null
     private var sessionChangeListener: MediaSessionChangeListener? = null
@@ -166,8 +170,13 @@ class PlaybackFeature @Inject constructor(
     }
 
     fun onSessionMetadataChanged(packageName: String) {
-        val session = mediaSessions[packageName] ?: return
-        sendToDevices(session.toPlaybackSession())
+        // Apps announce a song in several steps. Preparing its picture is too slow for the thread that draws the screen.
+        pendingMetadata.put(packageName, scope.launch {
+            delay(METADATA_DELAY_MS)
+            val session = mediaSessions[packageName] ?: return@launch
+            val message = session.toPlaybackSession()
+            enabledDevices.forEach { networkManager.sendMessage(it, message) }
+        })?.cancel()
     }
 
     fun onSessionPlaybackStateChanged(packageName: String) {
@@ -236,8 +245,7 @@ class PlaybackFeature @Inject constructor(
     fun sendActiveSessions(deviceId: String) {
         scope.launch {
             mediaSessions.values.toList().forEach { session ->
-                val msg = session.toPlaybackSession()
-                networkManager.sendMessage(deviceId, msg)
+                networkManager.sendMessage(deviceId, session.toPlaybackSession())
             }
         }
     }
@@ -274,5 +282,6 @@ class PlaybackFeature @Inject constructor(
 
     companion object {
         private const val SPOTIFY_PACKAGE_NAME = "com.spotify.music"
+        private const val METADATA_DELAY_MS = 200L
     }
 }
