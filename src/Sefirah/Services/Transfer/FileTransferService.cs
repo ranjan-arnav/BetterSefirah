@@ -138,6 +138,14 @@ public class FileTransferService(
 
     public async Task Send(StorageFile[] files, PairedDevice device, bool silent = false)
     {
+        if (device.IsOnRelay)
+        {
+            logger.Warn("Files can only be sent on the local network");
+            if (!silent)
+                notificationHandler.ShowClipboardNotification("FilesNeedWifiTitle".GetLocalizedResource(), "FilesNeedWifi".GetLocalizedResource());
+            return;
+        }
+
         if (device.Certificate is null || device.Certificate.Length == 0)
         {
             logger.Error("Cannot send files: device has no pinned certificate. Re-pair the device.");

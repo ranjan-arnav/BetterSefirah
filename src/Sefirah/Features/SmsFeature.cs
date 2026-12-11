@@ -583,7 +583,8 @@ public class SmsFeature(
             return await completion.Task;
         try
         {
-            if (device.IsConnected && !completion.Task.IsCompleted)
+            // Attachments are sent on a connection of their own, which only works on the local network.
+            if (device.IsConnected && !device.IsOnRelay && !completion.Task.IsCompleted)
             {
                 device.SendMessage(new SmsAttachmentRequest { PartId = partId });
                 await completion.Task.WaitAsync(AttachmentDownloadTimeout);

@@ -1148,6 +1148,12 @@ input text %pwd%</value>
   <data name="CloudFilesContextMenu.KeepOnDevice" xml:space="preserve">
     <value>Keep on this device</value>
   </data>
+  <data name="FilesNeedWifiTitle" xml:space="preserve">
+    <value>The file wasn't sent</value>
+  </data>
+  <data name="FilesNeedWifi" xml:space="preserve">
+    <value>Connect your phone and this PC to the same Wi-Fi to send files.</value>
+  </data>
   <data name="BluetoothLinkTitle" xml:space="preserve">
     <value>Bluetooth</value>
   </data>

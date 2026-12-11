@@ -33,7 +33,8 @@ public class SftpFeature(
 
     private async void OnConnectionStatusChanged(object? sender, PairedDevice device)
     {
-        if (device.IsConnected) return;
+        // The phone's storage is only reachable on the local network. It is mounted again when the phone is back there.
+        if (device.IsConnected && !device.IsOnRelay) return;
 
         _sessions.Remove(device.Id);
 
