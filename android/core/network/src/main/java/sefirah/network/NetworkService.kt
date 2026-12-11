@@ -170,6 +170,9 @@ class NetworkService : Service() {
     private val mobileRelay = MobileRelay()
     private val wifiBoost by lazy { WifiBoost(this) }
 
+    /** The wallpaper each desktop has. It takes long to prepare, and rarely changes. */
+    private val sentWallpapers = ConcurrentHashMap<String, Int>()
+
     /** Runs [watchRelays] right away instead of at its next check. */
     private val relayWake = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var networkChanged = false
@@ -746,7 +749,13 @@ class NetworkService : Service() {
     @SuppressLint("MissingPermission")
     fun sendDeviceInfo(device: PairedDevice) {
         try {
-            val wallpaper = try {
+            // The desktop keeps the one it got on the local network.
+            val wallpaperId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                WallpaperManager.getInstance(applicationContext).getWallpaperId(WallpaperManager.FLAG_SYSTEM)
+            } else {
+                0
+            }
+            val wallpaper = if (isOnRelay(device.deviceId) || sentWallpapers[device.deviceId] == wallpaperId) null else try {
                 val wallpaperManager = WallpaperManager.getInstance(applicationContext)
                 wallpaperManager.drawable?.let { drawable ->
                     drawableToBase64Compressed(drawable)
@@ -764,7 +773,7 @@ class NetworkService : Service() {
             }
 
             val deviceInfo = DeviceInfo(deviceManager.localDevice.deviceName, wallpaper, localPhoneNumbers)
-            sendMessage(device.deviceId, deviceInfo)
+            if (sendMessage(device.deviceId, deviceInfo) && wallpaper != null) sentWallpapers[device.deviceId] = wallpaperId
             Log.d(TAG, "DeviceInfo sent to ${device.deviceId}")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to send DeviceInfo to ${device.deviceId}", e)
@@ -885,7 +894,8 @@ class NetworkService : Service() {
         device: PairedDevice,
         isNewDevice: Boolean,
     ) {
-        sendDeviceInfo(device)
+        // Notifications and controls don't wait for the wallpaper.
+        scope.launch { sendDeviceInfo(device) }
         deviceControlHandler.sendDeviceStatus(device.deviceId)
 
         if (isNewDevice) {
