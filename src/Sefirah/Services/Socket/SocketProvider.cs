@@ -46,7 +46,16 @@ public partial class Server(SslContext context, IPAddress address, int port, ITc
 
 public partial class Client(SslContext context, string address, int port, ITcpClientProvider socketProvider) : SslClient(context, address, port)
 {
+    /// <summary>The phone at the other end, when this connection runs through the relay or Bluetooth.</summary>
+    internal string? RelayDeviceId { get; init; }
+    internal bool IsBluetooth { get; init; }
+    internal TaskCompletionSource RelayAuthenticated { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource RelayEnded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal System.Text.Decoder Decoder { get; } = System.Text.Encoding.UTF8.GetDecoder();
+    private int relayClosing;
+
+    internal bool BeginRelayClose() => Interlocked.Exchange(ref relayClosing, 1) == 0;
+
     protected override void OnConnected()
     {
         socketProvider.OnConnected(this);
