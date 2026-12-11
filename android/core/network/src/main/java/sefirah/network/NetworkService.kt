@@ -881,6 +881,7 @@ class NetworkService : Service() {
             networkDiscovery.saveCurrentNetworkAsTrusted()
 
         featureManager.onConnect(device.deviceId)
+        clipboardFeature.resendImage(device.deviceId)
     }
 
     private suspend fun sendAuthMessage(writeChannel: ByteWriteChannel) {

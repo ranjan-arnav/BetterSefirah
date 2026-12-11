@@ -10,6 +10,7 @@ import sefirah.domain.model.BatteryState
 import sefirah.domain.model.BluetoothPairingRequest
 import sefirah.domain.model.ClearNotifications
 import sefirah.domain.model.ClipboardInfo
+import sefirah.domain.model.ClipboardReceived
 import sefirah.domain.model.ClipboardTransfer
 import sefirah.domain.model.ConversationsRequest
 import sefirah.domain.model.DeviceInfo
@@ -62,7 +63,11 @@ suspend fun NetworkService.handleMessage(device: BaseRemoteDevice, message: Sock
                 is NotificationReply -> notificationFeature.performReplyAction(message)
                 is PlaybackInfo -> remotePlaybackFeature.handlePlaybackSessionUpdates(device.deviceId, message)
                 is MediaAction -> playbackFeature.handlePlaybackAction(device.deviceId, message)
-                is ClipboardInfo -> clipboardFeature.setClipboard(message)
+                is ClipboardInfo -> {
+                    clipboardFeature.setClipboard(message)
+                    if (message.clipboardType != "text/plain") sendMessage(device.deviceId, ClipboardReceived)
+                }
+                is ClipboardReceived -> clipboardFeature.confirmImage(device.deviceId)
                 is ShareTransfer -> fileTransferService.receiveShare(device.deviceId, message)
                 is ClipboardTransfer -> fileTransferService.receiveClipboard(device.deviceId, message)
                 is RingerModeState -> deviceControlHandler.handleRingerMode(message)

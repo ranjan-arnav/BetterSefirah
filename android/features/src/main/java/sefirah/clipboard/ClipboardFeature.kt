@@ -7,6 +7,9 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
 import android.util.Log
 import dagger.Lazy
@@ -19,6 +22,9 @@ import kotlinx.coroutines.withContext
 import sefirah.Feature
 import sefirah.common.util.createTempFile
 import sefirah.common.util.getFileProviderUri
+import sefirah.common.util.BLUETOOTH_IMAGE_BYTES
+import sefirah.common.util.shrinkImage
+import sefirah.common.util.shrinkImageForBluetooth
 import sefirah.domain.interfaces.DeviceManager
 import sefirah.domain.interfaces.NetworkManager
 import sefirah.domain.interfaces.PreferencesRepository
@@ -27,9 +33,9 @@ import sefirah.domain.model.DevicePreferences
 import sefirah.domain.model.FileMetadata
 import sefirah.transfer.FileTransferService
 import sefirah.worker.WorkerManager
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -68,6 +74,15 @@ class ClipboardFeature @Inject constructor(
         private set
 
     override fun isPrefEnabled(prefs: DevicePreferences) = prefs.clipboardSync
+
+    /** Images a desktop hasn't confirmed yet. They are sent again when its connection changes on the way. */
+    private val unconfirmedImages = ConcurrentHashMap<String, UnconfirmedImage>()
+
+    fun resendImage(deviceId: String) {
+        unconfirmedImages.remove(deviceId)?.takeIf { SystemClock.elapsedRealtime() - it.sentAt < RESEND_MS }?.let { image ->
+            scope.launch { sendDistantImage(image.mimeType, image.bytes, deviceId) }
+        }
+    }
 
     override suspend fun onStart(deviceId: String) {
         if (enabledDevices.size != 1) return
@@ -159,6 +174,8 @@ class ClipboardFeature @Inject constructor(
             return
         }
         val targets = enabledDevices.toList()
+        // Whatever this is, it is newer.
+        targets.forEach { unconfirmedImages.remove(it) }
         Log.d(TAG, "broadcasting clipboard | ${message.clipboardType}")
         targets.forEach { deviceId ->
             networkManager.sendMessage(deviceId, message)
@@ -200,7 +217,8 @@ class ClipboardFeature @Inject constructor(
                 Log.e(TAG, "Failed to open clipboard image: $uri")
                 return
             }
-            sendClipboardImage(mime, pfd)
+            // Not in the caller, an activity that closes right after this.
+            scope.launch { sendClipboardImage(mime, pfd) }
         }
     }
 
@@ -220,22 +238,24 @@ class ClipboardFeature @Inject constructor(
                 return
             }
 
+            // A file transfer needs its own connection, which only works on the local network.
+            val (distant, local) = enabledDevices.toList().partition { networkManager.isOnRelay(it) }
+            if (distant.isNotEmpty()) sendDistantImage(mime, filePfd, distant)
+            if (local.isEmpty()) return
+
             when {
                 size in 0..DIRECT_TRANSFER_THRESHOLD -> {
-                    val bytes = withContext(Dispatchers.IO) {
-                        FileInputStream(filePfd.fileDescriptor).use { it.readBytes() }
-                    }
+                    val bytes = readAll(filePfd)
                     if (bytes.isEmpty()) {
                         return
                     }
-                    sendClipboard(
-                        ClipboardInfo(mime, Base64.encodeToString(bytes, Base64.NO_WRAP)),
-                    )
+                    val message = ClipboardInfo(mime, Base64.encodeToString(bytes, Base64.NO_WRAP))
+                    local.forEach { networkManager.sendMessage(it, message) }
                 }
 
                 size > DIRECT_TRANSFER_THRESHOLD -> {
                     val metadata = FileMetadata(FileMetadata.CLIPBOARD_FILE_NAME, mime, size)
-                    enabledDevices.forEach { deviceId ->
+                    local.forEach { deviceId ->
                         val dup = try {
                             filePfd.dup()
                         } catch (e: Exception) {
@@ -260,6 +280,48 @@ class ClipboardFeature @Inject constructor(
             } catch (_: Exception) {
             }
         }
+    }
+
+    /** Sends an image over Bluetooth or the relay, smaller if it is large. */
+    private suspend fun sendDistantImage(mimeType: String, pfd: ParcelFileDescriptor, deviceIds: List<String>) {
+        val bytes = readAll(pfd)
+        if (bytes.isEmpty()) return
+
+        deviceIds.forEach { deviceId ->
+            unconfirmedImages[deviceId] = UnconfirmedImage(mimeType, bytes, SystemClock.elapsedRealtime())
+            sendDistantImage(mimeType, bytes, deviceId)
+        }
+    }
+
+    private suspend fun sendDistantImage(mimeType: String, bytes: ByteArray, deviceId: String) {
+        val small = withContext(Dispatchers.IO) {
+            when {
+                networkManager.isOnBluetooth(deviceId) ->
+                    if (bytes.size > BLUETOOTH_IMAGE_BYTES / 2) shrinkImageForBluetooth(bytes) else null
+                bytes.size > DISTANT_IMAGE_THRESHOLD -> shrinkImage(bytes, maxPixels = 3_200_000)
+                else -> null
+            }
+        }
+        if (small == null && bytes.size > DIRECT_TRANSFER_THRESHOLD) return
+
+        val message = if (small != null) ClipboardInfo("image/jpeg", Base64.encodeToString(small, Base64.NO_WRAP))
+        else ClipboardInfo(mimeType, Base64.encodeToString(bytes, Base64.NO_WRAP))
+        networkManager.sendMessage(deviceId, message)
+    }
+
+    private class UnconfirmedImage(val mimeType: String, val bytes: ByteArray, val sentAt: Long)
+
+    /** The desktop has the last image that was sent to it. */
+    fun confirmImage(deviceId: String) {
+        unconfirmedImages.remove(deviceId)
+    }
+
+    /** Reads the whole file and leaves [pfd] open and at the start, for a transfer that follows. */
+    private suspend fun readAll(pfd: ParcelFileDescriptor): ByteArray = withContext(Dispatchers.IO) {
+        Os.lseek(pfd.fileDescriptor, 0, OsConstants.SEEK_SET)
+        val bytes = ParcelFileDescriptor.AutoCloseInputStream(pfd.dup()).use { it.readBytes() }
+        Os.lseek(pfd.fileDescriptor, 0, OsConstants.SEEK_SET)
+        bytes
     }
 
     /**
@@ -299,6 +361,8 @@ class ClipboardFeature @Inject constructor(
 
     companion object {
         private const val TAG = "ClipboardFeature"
+        private const val RESEND_MS = 60_000L
+        private const val DISTANT_IMAGE_THRESHOLD = 500 * 1024
         private const val DIRECT_TRANSFER_THRESHOLD = 2 * 1024 * 1024 // 2MB
         private const val MAX_CLIPBOARD_IMAGE_BYTES = 32L * 1024 * 1024
     }

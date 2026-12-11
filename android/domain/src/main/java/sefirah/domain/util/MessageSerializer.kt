@@ -43,6 +43,7 @@ object MessageSerializer {
                 subclass(NotificationInfo::class)
                 subclass(NotificationReply::class)
                 subclass(PairMessage::class)
+                subclass(ClipboardReceived::class)
                 subclass(PhotoData::class)
                 subclass(PhotoList::class)
                 subclass(PhotoListRequest::class)
