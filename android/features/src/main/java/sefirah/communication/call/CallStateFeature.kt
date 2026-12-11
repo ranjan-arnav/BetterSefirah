@@ -1,10 +1,13 @@
 package sefirah.communication.call
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
+import android.service.notification.StatusBarNotification
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import android.util.Log
@@ -12,7 +15,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import sefirah.common.util.canControlCalls
@@ -46,6 +51,18 @@ class CallStateFeature @Inject constructor(
 
     /** Last state we sent per phone number, to avoid duplicate events. */
     private val lastStateByNumber = ConcurrentHashMap<String, Int>()
+
+    private class OutgoingCall(val number: String, @Volatile var isConnecting: Boolean)
+
+    /** The call the user made from the phone. This and the two below are only changed on the main thread. */
+    @Volatile
+    private var outgoingCall: OutgoingCall? = null
+    private var outgoingJob: Job? = null
+
+    /** The phone app's notification of the current call. It knows more about the call than Android reports. */
+    @Volatile
+    private var dialerNotification: StatusBarNotification? = null
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val phoneReceiver = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
@@ -130,14 +147,11 @@ class CallStateFeature @Inject constructor(
             }
             // The state covers the whole phone, and ringing outranks off-hook. So nothing rings any more,
             // whichever call this broadcast names.
-            TelephonyManager.CALL_STATE_OFFHOOK -> ringing.forEach { number ->
-                lastStateByNumber[number] = state
-                microphone.callStarted(number) {
-                    if (lastStateByNumber[number] == TelephonyManager.CALL_STATE_OFFHOOK) describe(number)?.let(::sendToDevices)
-                }
-                describe(number)?.let(::sendToDevices)
-            }
+            TelephonyManager.CALL_STATE_OFFHOOK -> if (ringing.isEmpty()) onOutgoingCall(phoneNumber) else ringing.forEach(::pickUp)
             TelephonyManager.CALL_STATE_IDLE -> {
+                outgoingJob?.cancel()
+                outgoingCall = null
+                dialerNotification = null
                 val answered = lastStateByNumber.keys - ringing
                 lastStateByNumber.clear()
                 ringing.forEach { sendToDevices(CallInfo(CallState.MissedCall, it, contactInfo(it))) }
@@ -149,12 +163,86 @@ class CallStateFeature @Inject constructor(
         }
     }
 
+    private fun pickUp(number: String) {
+        lastStateByNumber[number] = TelephonyManager.CALL_STATE_OFFHOOK
+        microphone.callStarted(number) {
+            if (lastStateByNumber[number] == TelephonyManager.CALL_STATE_OFFHOOK) describe(number)?.let(::sendToDevices)
+        }
+        describe(number)?.let(::sendToDevices)
+    }
+
+    /** Off the hook without ringing: the user is calling someone. */
+    private fun onOutgoingCall(number: String) {
+        val current = outgoingCall
+        if (lastStateByNumber.isNotEmpty()) {
+            // Only of interest when it names the number of a call that has been announced without one.
+            if (current == null || current.number.isNotEmpty() || number.isEmpty()) return
+            lastStateByNumber.remove("")
+            microphone.callEnded("")
+            sendToDevices(CallInfo(CallState.Ended, ""))
+        } else if (outgoingJob?.isActive == true && number.isEmpty()) {
+            return
+        }
+
+        outgoingJob?.cancel()
+        outgoingJob = mainScope.launch {
+            // The number can follow in a later broadcast.
+            if (number.isEmpty()) delay(NUMBER_WAIT_MS)
+            if (!isInPhoneCall()) return@launch
+
+            val call = OutgoingCall(number, current?.isConnecting ?: (dialerNotification?.notification?.isDialing != false))
+            outgoingCall = call
+            pickUp(number)
+
+            // Not every phone app tells when the other end answers.
+            delay(ANSWER_WAIT_MS)
+            onAnswered(call)
+        }
+    }
+
+    private fun onAnswered(call: OutgoingCall) {
+        if (outgoingCall !== call || !call.isConnecting) return
+        call.isConnecting = false
+        describe(call.number)?.let(::sendToDevices)
+    }
+
+    /** Calls in apps can take the phone off the hook too. Those are up to [AppCallFeature]. */
+    @SuppressLint("MissingPermission")
+    private fun isInPhoneCall(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.getSystemService<TelecomManager>()?.isInManagedCall != false
+
+    fun onNotificationPosted(notification: StatusBarNotification) {
+        if (notification.notification.category != Notification.CATEGORY_CALL || !isDialer(context, notification.packageName)) return
+        mainScope.launch {
+            val wasDialing = dialerNotification?.notification?.isDialing == true
+            dialerNotification = notification
+            val isDialing = notification.notification.isDialing
+            if (isDialing == false || (wasDialing && isDialing == null)) outgoingCall?.let(::onAnswered)
+        }
+    }
+
+    fun onNotificationRemoved(notification: StatusBarNotification) {
+        mainScope.launch { if (dialerNotification?.key == notification.key) dialerNotification = null }
+    }
+
     private fun contactInfo(number: String) = if (number.isEmpty()) null else contactHelper.getContactInfo(context, number)
 
     private fun describe(number: String): CallInfo? = when (lastStateByNumber[number]) {
         TelephonyManager.CALL_STATE_RINGING -> CallInfo(CallState.Ringing, number, contactInfo(number), canControlCalls(context))
-        TelephonyManager.CALL_STATE_OFFHOOK ->
-            CallInfo(CallState.InProgress, number, canControl = canControlCalls(context), isMuted = microphone.isMuted)
+        TelephonyManager.CALL_STATE_OFFHOOK -> {
+            val outgoing = outgoingCall?.takeIf { it.number == number }
+            CallInfo(
+                CallState.InProgress, number,
+                contactInfo = outgoing?.let { contactInfo(number) },
+                canControl = canControlCalls(context),
+                isMuted = microphone.isMuted,
+                isOutgoing = outgoing != null,
+                isConnecting = outgoing?.isConnecting == true,
+                // Without access to the call log the number stays unknown, but the phone app shows who it is.
+                callerName = outgoing?.takeIf { number.isEmpty() }
+                    ?.let { dialerNotification?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() }
+            )
+        }
         else -> null
     }
 
@@ -192,5 +280,7 @@ class CallStateFeature @Inject constructor(
 
     companion object {
         private const val TAG = "CallStateFeature"
+        private const val NUMBER_WAIT_MS = 800L
+        private const val ANSWER_WAIT_MS = 45_000L
     }
 }

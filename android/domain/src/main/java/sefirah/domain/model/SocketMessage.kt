@@ -101,6 +101,9 @@ data class CallInfo(
     /** Whether the phone accepts [CallAction] for this call. */
     val canControl: Boolean = false,
     val isMuted: Boolean = false,
+    /** Whether the user makes the call, and whether the other end has yet to answer it. */
+    val isOutgoing: Boolean = false,
+    val isConnecting: Boolean = false,
     /** Set for calls in apps like WhatsApp, which have no phone number. The properties below belong to those. */
     val callId: String? = null,
     val appName: String? = null,
