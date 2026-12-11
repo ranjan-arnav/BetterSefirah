@@ -1100,6 +1100,9 @@ input text %pwd%</value>
   <data name="Dialer" xml:space="preserve">
     <value>Dialer</value>
   </data>
+  <data name="BluetoothLinkConnected" xml:space="preserve">
+    <value>Connected over Bluetooth</value>
+  </data>
   <data name="MobileRelayConnected" xml:space="preserve">
     <value>Relay connected</value>
   </data>
