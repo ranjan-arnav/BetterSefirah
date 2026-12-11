@@ -121,6 +121,11 @@ data class CallAction(
     val callId: String? = null
 ) : SocketMessage()
 
+/** Whether the phone is calling the number from a [CallAction]. */
+@Serializable
+@SerialName("DialResult")
+data class DialResult(val status: DialStatus) : SocketMessage()
+
 /** An image from a [ClipboardInfo] has arrived. */
 @Serializable
 @SerialName("ClipboardReceived")

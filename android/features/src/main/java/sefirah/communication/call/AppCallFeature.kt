@@ -126,6 +126,7 @@ class AppCallFeature @Inject constructor(
                 CallActionType.End -> press(notification.hangUpIntent)
                 CallActionType.Mute -> microphone.setMuted(true)
                 CallActionType.Unmute -> microphone.setMuted(false)
+                CallActionType.Dial -> Unit // Only phone numbers can be called.
             }
         }
     }

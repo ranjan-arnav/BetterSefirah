@@ -195,15 +195,19 @@ fun phoneStatePermissionGranted(
 }
 
 
-/** Reading call state, seeing who is calling, and answering or declining from the desktop. */
+/** Reading call state, seeing who is calling, and answering, declining or making calls from the desktop. */
 fun callNotifierPermissions(): List<String> = buildList {
     add(Manifest.permission.READ_PHONE_STATE)
     add(Manifest.permission.READ_CALL_LOG)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(Manifest.permission.ANSWER_PHONE_CALLS)
+    add(Manifest.permission.CALL_PHONE)
 }
 
 fun missingCallNotifierPermissions(context: Context): List<String> =
     callNotifierPermissions().filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+
+fun canMakeCalls(context: Context): Boolean =
+    context.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
 
 fun canControlCalls(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
     context.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED

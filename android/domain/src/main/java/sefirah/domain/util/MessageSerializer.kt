@@ -25,6 +25,7 @@ object MessageSerializer {
                 subclass(BluetoothPairingResult::class)
                 subclass(BluetoothPairingRequest::class)
                 subclass(CallAction::class)
+                subclass(DialResult::class)
                 subclass(CallInfo::class)
                 subclass(CallLogInfo::class)
                 subclass(ClearNotifications::class)

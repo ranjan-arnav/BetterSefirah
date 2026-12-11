@@ -6,8 +6,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
 import android.service.notification.StatusBarNotification
+import android.telecom.PhoneAccount
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import android.util.Log
@@ -21,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import sefirah.common.util.canControlCalls
+import sefirah.common.util.canMakeCalls
 import sefirah.common.util.isCallLogsPermissionGranted
 import sefirah.common.util.phoneStatePermissionGranted
 import sefirah.communication.utils.ContactsHelper
@@ -32,6 +35,8 @@ import sefirah.domain.model.CallActionType
 import sefirah.domain.model.CallInfo
 import sefirah.domain.model.CallState
 import sefirah.domain.model.DevicePreferences
+import sefirah.domain.model.DialResult
+import sefirah.domain.model.DialStatus
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -250,9 +255,14 @@ class CallStateFeature @Inject constructor(
     @SuppressLint("MissingPermission", "NewApi")
     @Suppress("DEPRECATION") // The replacement is only for the default phone app.
     fun handleAction(deviceId: String, action: CallAction) {
+        if (action.actionType == CallActionType.Dial) {
+            networkManager.sendMessage(deviceId, DialResult(dial(deviceId, action.phoneNumber)))
+            return
+        }
+
         val expectedState = when (action.actionType) {
             CallActionType.Answer, CallActionType.Decline -> TelephonyManager.CALL_STATE_RINGING
-            CallActionType.End, CallActionType.Mute, CallActionType.Unmute -> TelephonyManager.CALL_STATE_OFFHOOK
+            else -> TelephonyManager.CALL_STATE_OFFHOOK
         }
         if (deviceId !in activeDeviceIds || !canControlCalls(context) || lastStateByNumber[action.phoneNumber] != expectedState) {
             Log.w(TAG, "Ignored ${action.actionType}: the call has changed or can't be controlled")
@@ -266,6 +276,23 @@ class CallStateFeature @Inject constructor(
                 if (!telecomManager.endCall()) Log.w(TAG, "The call could not be ended")
             CallActionType.Mute -> microphone.setMuted(true)
             CallActionType.Unmute -> microphone.setMuted(false)
+            CallActionType.Dial -> Unit
+        }
+    }
+
+    /** Unlike opening the phone app, this also works from the background and with the screen locked. */
+    @SuppressLint("MissingPermission")
+    private fun dial(deviceId: String, number: String): DialStatus {
+        if (deviceId !in activeDeviceIds || !canMakeCalls(context)) return DialStatus.NotAllowed
+        if (number.isBlank()) return DialStatus.Failed
+
+        return try {
+            val telecomManager = context.getSystemService<TelecomManager>() ?: return DialStatus.Failed
+            telecomManager.placeCall(Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null), null)
+            DialStatus.Started
+        } catch (e: Exception) {
+            Log.e(TAG, "The call could not be made", e)
+            DialStatus.Failed
         }
     }
 

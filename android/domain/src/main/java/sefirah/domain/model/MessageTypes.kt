@@ -57,7 +57,16 @@ enum class CallActionType {
     Decline,
     End,
     Mute,
-    Unmute
+    Unmute,
+    /** Calls a number. The phone replies with a [DialResult]. */
+    Dial
+}
+
+enum class DialStatus {
+    Started,
+    /** Calls are turned off for this desktop, or the app may not make them. */
+    NotAllowed,
+    Failed
 }
 
 enum class PhotoListStatus {

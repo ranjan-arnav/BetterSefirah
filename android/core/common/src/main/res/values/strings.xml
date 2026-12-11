@@ -126,7 +126,7 @@
     <string name="notification_sync_preference">Sync notifications</string>
     <string name="notification_sync_subtitle">Reads notifications from apps and syncs them to desktop</string>
     <string name="call_notifier_preference">Call notifier</string>
-    <string name="call_notifier_preference_subtitle">Shows incoming calls on the desktop, where you can answer or decline them</string>
+    <string name="call_notifier_preference_subtitle">Shows calls on the desktop, where you can answer, make and end them</string>
     <string name="call_log_sync_preference">Sync call logs</string>
     <string name="call_log_sync_preference_subtitle">Shares recent call history with desktop</string>
     <string name="play_sound">Play sound</string>

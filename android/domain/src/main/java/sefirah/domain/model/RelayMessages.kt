@@ -5,7 +5,7 @@ internal fun SocketMessage.allowedOnRelay(): Boolean = when (this) {
     is NotificationInfo, is NotificationAction, is NotificationReply, ClearNotifications,
     is TextMessage, is ConversationInfo, is ConversationsRequest, is MessagesRequest,
     is MessageIndex, is MessageList, is RemoveConversation, is ContactInfo,
-    is CallInfo, is CallAction,
+    is CallInfo, is CallAction, is DialResult,
     is ActionList, is ActionInfo,
     is PlaybackInfo, is MediaAction, is AudioDeviceInfo, is AudioAction, is AudioStreamState,
     is RingerModeState, is BluetoothState, is PlaySound,
