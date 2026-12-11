@@ -129,6 +129,7 @@ public static class AppLifecycleHelper
                 .AddFeature<IClipboardFeature, ClipboardFeature>()
                 .AddFeature<IRemoteMediaFeature, RemoteMediaFeature>()
                 .AddFeature<IPlaySoundFeature, PlaySoundFeature>()
+                .AddFeature<IPhotosFeature, PhotosFeature>()
                 .AddFeature<IActionFeature, ActionFeature>()
                 .AddSingleton<IFileTransferService, FileTransferService>()
                 .AddFeature<ISmsFeature, SmsFeature>()

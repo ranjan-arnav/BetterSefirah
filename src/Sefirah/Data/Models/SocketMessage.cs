@@ -37,6 +37,11 @@ namespace Sefirah.Data.Models;
 [JsonDerivedType(typeof(PairMessage), nameof(PairMessage))]
 [JsonDerivedType(typeof(BluetoothPairingRequest), nameof(BluetoothPairingRequest))]
 [JsonDerivedType(typeof(BluetoothPairingResult), nameof(BluetoothPairingResult))]
+[JsonDerivedType(typeof(PhotoData), nameof(PhotoData))]
+[JsonDerivedType(typeof(PhotoList), nameof(PhotoList))]
+[JsonDerivedType(typeof(PhotoListRequest), nameof(PhotoListRequest))]
+[JsonDerivedType(typeof(PhotoRequest), nameof(PhotoRequest))]
+[JsonDerivedType(typeof(PhotosChanged), nameof(PhotosChanged))]
 [JsonDerivedType(typeof(PlaySound), nameof(PlaySound))]
 [JsonDerivedType(typeof(PlaybackInfo), nameof(PlaybackInfo))]
 [JsonDerivedType(typeof(RemoveConversation), nameof(RemoveConversation))]
@@ -130,6 +135,51 @@ public class CallInfo : SocketMessage
     public required string PhoneNumber { get; set; }
 
     public ContactInfo? ContactInfo { get; set; }
+}
+
+/// <summary>An image from a <see cref="ClipboardInfo"/> has arrived.</summary>
+public class ClipboardReceived : SocketMessage;
+
+public class PhotoListRequest : SocketMessage;
+
+/// <summary>The latest photos on the phone, newest first.</summary>
+public class PhotoList : SocketMessage
+{
+    public List<PhotoInfo> Photos { get; set; } = [];
+
+    public PhotoListStatus Status { get; set; }
+}
+
+/// <param name="Added">In seconds since 1970, like <paramref name="Modified"/>.</param>
+public partial record PhotoInfo(long Id, string Name, string MimeType, long Added, long Modified, long Size);
+
+/// <summary>There are new photos on the phone, or some are gone.</summary>
+public class PhotosChanged : SocketMessage;
+
+/// <summary>Asks for up to <see cref="Length"/> bytes of a photo from the list.</summary>
+public class PhotoRequest : SocketMessage
+{
+    public long Id { get; set; }
+
+    public PhotoVersion Version { get; set; }
+
+    public long Offset { get; set; }
+
+    public int Length { get; set; }
+}
+
+/// <summary>Part of a photo in Base64. A <see cref="Total"/> of 0 means that the phone can't read it.</summary>
+public class PhotoData : SocketMessage
+{
+    public long Id { get; set; }
+
+    public PhotoVersion Version { get; set; }
+
+    public long Offset { get; set; }
+
+    public long Total { get; set; }
+
+    public string Data { get; set; } = string.Empty;
 }
 
 public class CallLogInfo : SocketMessage

@@ -73,7 +73,24 @@ public enum CallState
 {
     Ringing,
     InProgress,
-    MissedCall
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PhotoListStatus
+{
+    Available,
+    /// <summary>Switched off on the phone.</summary>
+    Off,
+    NoPermission
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PhotoVersion
+{
+    Thumbnail,
+    /// <summary>Large enough to fill a screen.</summary>
+    Preview,
+    Original
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

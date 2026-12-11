@@ -22,6 +22,7 @@ public class MessageHandler(
     ICallFeature callFeature,
     IBluetoothPairingService bluetoothPairingService,
     IPlaySoundFeature playSoundFeature,
+    IPhotosFeature photosFeature,
     IAdbService adbService,
     ILogger<MessageHandler> logger) : IMessageHandler
 {
@@ -151,6 +152,18 @@ public class MessageHandler(
                 case PlaySound playSound:
                     await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
                         playSoundFeature.HandleRemoteState(device, playSound.IsPlaying));
+                    break;
+
+                case PhotoList photoList:
+                    photosFeature.HandleList(device, photoList);
+                    break;
+
+                case PhotoData photoData:
+                    photosFeature.HandleData(device, photoData);
+                    break;
+
+                case PhotosChanged:
+                    photosFeature.HandleChanged(device);
                     break;
 
                 case RequestWorkerLaunch requestWorkerLaunch:

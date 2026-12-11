@@ -6,6 +6,7 @@ public static class LocalAppPaths
     public const string DeviceSettingsFileName = "settings.json";
     public const string DeviceIconsFolderName = "Icons";
     public const string ClipboardFolderName = "Clipboard";
+    public const string PhotosFolderName = "Photos";
     public const string AttachmentsFolderName = "Attachments";
     public const string UserSettingsFileName = "user_settings.json";
 
@@ -25,6 +26,14 @@ public static class LocalAppPaths
 
     public static string GetDeviceIconsFolder(string deviceId) =>
         Path.Combine(GetDeviceFolder(deviceId), DeviceIconsFolderName);
+
+    /// <summary>Larger versions of photos that were looked at.</summary>
+    public static string GetPhotosFolder() =>
+        Directory.CreateDirectory(Path.Combine(TemporaryFolder, PhotosFolderName)).FullName;
+
+    /// <summary>Thumbnails of a device's recent photos.</summary>
+    public static string GetDevicePhotosFolder(string deviceId) =>
+        Directory.CreateDirectory(Path.Combine(GetDeviceFolder(deviceId), PhotosFolderName)).FullName;
 
     public static string GetClipboardFolder()
     {
