@@ -27,6 +27,7 @@ data class PermissionStates(
     val contactsGranted: Boolean = false,
     val phoneStateGranted: Boolean = false,
     val callLogsGranted: Boolean = false,
+    val missingCallNotifierPermissions: List<String> = emptyList(),
     val photosGranted: Boolean = false,
 )
 
@@ -193,6 +194,19 @@ fun phoneStatePermissionGranted(
     return phoneStateGranted
 }
 
+
+/** Reading call state, seeing who is calling, and answering or declining from the desktop. */
+fun callNotifierPermissions(): List<String> = buildList {
+    add(Manifest.permission.READ_PHONE_STATE)
+    add(Manifest.permission.READ_CALL_LOG)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(Manifest.permission.ANSWER_PHONE_CALLS)
+}
+
+fun missingCallNotifierPermissions(context: Context): List<String> =
+    callNotifierPermissions().filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+
+fun canControlCalls(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+    context.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
 
 fun isCallLogsPermissionGranted(context: Context) : Boolean {
     return context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED

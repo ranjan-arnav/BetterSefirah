@@ -8,6 +8,7 @@ import sefirah.domain.model.AudioStreamState
 import sefirah.domain.model.BaseRemoteDevice
 import sefirah.domain.model.BatteryState
 import sefirah.domain.model.BluetoothPairingRequest
+import sefirah.domain.model.CallAction
 import sefirah.domain.model.ClearNotifications
 import sefirah.domain.model.ClipboardInfo
 import sefirah.domain.model.ClipboardReceived
@@ -78,6 +79,10 @@ suspend fun NetworkService.handleMessage(device: BaseRemoteDevice, message: Sock
                 is ConversationsRequest -> smsFeature.handleConversationsRequest(device.deviceId, message)
                 is SmsAttachmentRequest -> smsFeature.handleAttachmentRequest(device.deviceId, message)
                 is TextMessage -> smsFeature.sendTextMessage(device.deviceId, message)
+                is CallAction -> {
+                    if (message.callId != null) appCallFeature.handleAction(device.deviceId, message)
+                    else callStateFeature.handleAction(device.deviceId, message)
+                }
                 is AudioDeviceInfo -> remotePlaybackFeature.handleAudioDevice(device.deviceId, message)
                 is AudioStreamState -> deviceControlHandler.setStreamVolume(device.deviceId, message)
                 is ActionInfo -> actionFeature.addAction(device.deviceId, message)

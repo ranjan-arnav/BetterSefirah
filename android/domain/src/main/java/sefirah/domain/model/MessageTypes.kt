@@ -47,6 +47,17 @@ enum class AudioInfoType {
 enum class CallState {
     Ringing,
     InProgress,
+    MissedCall,
+    /** The call is over, and the user took or declined it. */
+    Ended
+}
+
+enum class CallActionType {
+    Answer,
+    Decline,
+    End,
+    Mute,
+    Unmute
 }
 
 enum class PhotoListStatus {

@@ -53,6 +53,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.castle.sefirah.presentation.settings.SettingsViewModel
 import sefirah.common.R
+import sefirah.common.util.callNotifierPermissions
 import sefirah.common.util.NEARBY_DEVICES_PERMISSIONS
 import sefirah.common.util.openAppSettings
 import sefirah.worker.ShizukuHelper
@@ -82,7 +83,7 @@ internal class PermissionStep : OnboardingStep {
             onResult = { viewModel.updatePermissionStates() }
         )
         val phoneStatePermissionRequester = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestPermission(),
+            contract = ActivityResultContracts.RequestMultiplePermissions(),
             onResult = { viewModel.updatePermissionStates() }
         )
         val callLogPermissionRequester = rememberLauncherForActivityResult(
@@ -229,7 +230,11 @@ internal class PermissionStep : OnboardingStep {
                             granted = permissionStates.phoneStateGranted,
                             permission = Manifest.permission.READ_PHONE_STATE,
                             onRequest = {
-                                phoneStatePermissionRequester.launch(Manifest.permission.READ_PHONE_STATE)
+                                phoneStatePermissionRequester.launch(
+                                    callNotifierPermissions()
+                                        .filter { it != Manifest.permission.READ_CALL_LOG }
+                                        .toTypedArray()
+                                )
                             },
                             viewModel = viewModel
                         )

@@ -25,6 +25,7 @@ import sefirah.common.util.checkStoragePermission
 import sefirah.common.util.isAccessibilityServiceEnabled
 import sefirah.common.util.isCallLogsPermissionGranted
 import sefirah.common.util.isNotificationListenerEnabled
+import sefirah.common.util.missingCallNotifierPermissions
 import sefirah.common.util.phoneStatePermissionGranted
 import sefirah.common.util.smsPermissionGranted
 import sefirah.domain.model.AddressEntry
@@ -83,9 +84,12 @@ class DeviceSettingsViewModel @Inject constructor(
             smsPermissionGranted = smsPermissionGranted(context),
             phoneStateGranted = phoneStatePermissionGranted(context),
             callLogsGranted = isCallLogsPermissionGranted(context),
+            missingCallNotifierPermissions = missingCallNotifierPermissions(context),
             photosGranted = canReadPhotos(context),
         )
         _permissionStates.value = newStates
+        // A feature that was switched on before its permission was granted can start now.
+        viewModelScope.launch { featureManager.onPreferencesChanged(deviceId) }
     }
 
     fun toggleIpEnabled(address: String) {

@@ -97,6 +97,25 @@ data class RingerModeState(
 data class CallInfo(
     val callState: CallState,
     val phoneNumber: String,
+    val contactInfo: ContactInfo? = null,
+    /** Whether the phone accepts [CallAction] for this call. */
+    val canControl: Boolean = false,
+    val isMuted: Boolean = false,
+    /** Set for calls in apps like WhatsApp, which have no phone number. The properties below belong to those. */
+    val callId: String? = null,
+    val appName: String? = null,
+    val callerName: String? = null,
+    val callerPhoto: String? = null,
+    val isVideo: Boolean = false
+) : SocketMessage()
+
+/** Desktop asks the phone to act on the call from [phoneNumber], or the app call with [callId]. */
+@Serializable
+@SerialName("CallAction")
+data class CallAction(
+    val phoneNumber: String,
+    val actionType: CallActionType,
+    val callId: String? = null
 ) : SocketMessage()
 
 /** An image from a [ClipboardInfo] has arrived. */

@@ -289,12 +289,13 @@ fun DeviceSettingsScreen(
                     subtitle = stringResource(R.string.call_notifier_preference_subtitle),
                     checkedIcon = ImageVector.vectorResource(R.drawable.ic_call_fill),
                     uncheckedIcon = ImageVector.vectorResource(R.drawable.ic_call),
-                    granted = permissionStates.phoneStateGranted,
-                    checked = preferences.callStateSync && permissionStates.phoneStateGranted,
-                    permission = Manifest.permission.READ_PHONE_STATE,
+                    granted = permissionStates.missingCallNotifierPermissions.isEmpty(),
+                    checked = preferences.callStateSync && permissionStates.missingCallNotifierPermissions.isEmpty(),
+                    permission = permissionStates.missingCallNotifierPermissions.firstOrNull()
+                        ?: Manifest.permission.READ_PHONE_STATE,
                     onRequest = {
                         phoneCallPermissionRequester.launch(
-                            arrayOf(Manifest.permission.READ_PHONE_STATE)
+                            permissionStates.missingCallNotifierPermissions.toTypedArray()
                         )
                     },
                     onCheckedChanged = { checked ->

@@ -51,6 +51,8 @@ import sefirah.common.notifications.NotificationCenter
 import sefirah.common.util.drawableToBase64Compressed
 import sefirah.common.util.isContactsPermissionGranted
 import sefirah.communication.bluetooth.BluetoothPairingHandler
+import sefirah.communication.call.AppCallFeature
+import sefirah.communication.call.CallStateFeature
 import sefirah.communication.sms.SmsFeature
 import sefirah.communication.utils.ContactsHelper
 import sefirah.communication.utils.TelephonyHelper
@@ -114,6 +116,10 @@ class NetworkService : Service() {
     @Inject lateinit var preferencesRepository: PreferencesRepository
 
     @Inject lateinit var smsFeature: SmsFeature
+
+    @Inject lateinit var callStateFeature: CallStateFeature
+
+    @Inject lateinit var appCallFeature: AppCallFeature
 
     @Inject lateinit var photosFeature: PhotosFeature
 
