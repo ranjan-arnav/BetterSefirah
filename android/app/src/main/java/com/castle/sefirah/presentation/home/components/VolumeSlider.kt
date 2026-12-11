@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,7 +32,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import sefirah.common.R
+import kotlin.math.abs
+import kotlin.math.round
+
+private const val SETTLE_MS = 600L
 
 @Composable
 fun VolumeSlider(
@@ -49,10 +55,15 @@ fun VolumeSlider(
     val isInteracting = isPressed || isDragged
 
     val lastSentValue = remember { mutableFloatStateOf(volume) }
+    var wasMoved by remember { mutableStateOf(false) }
 
-    LaunchedEffect(volume) {
+    // The desktop confirms every step, and those for earlier ones still arrive while the slider has moved on.
+    LaunchedEffect(volume, isInteracting) {
+        if (isInteracting) return@LaunchedEffect
+        delay(if (abs(sliderPosition - lastSentValue.floatValue) < 1f && wasMoved) SETTLE_MS else 0)
+        wasMoved = false
         sliderPosition = volume
-        lastSentValue.floatValue = volume
+        lastSentValue.floatValue = round(volume)
     }
 
     Row(
@@ -73,8 +84,9 @@ fun VolumeSlider(
             value = sliderPosition,
             onValueChange = { newValue ->
                 sliderPosition = newValue
+                wasMoved = true
 
-                val roundedValue = kotlin.math.round(newValue)
+                val roundedValue = round(newValue)
                 // Check if the change exceeds our threshold
                 if (roundedValue != lastSentValue.floatValue) {
                     onVolumeChange(roundedValue)
