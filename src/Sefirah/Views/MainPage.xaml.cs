@@ -21,7 +21,8 @@ public sealed partial class MainPage : Page
         { "Settings", typeof(SettingsPage) },
         { "Calls", typeof(CallsPage) },
         { "Messages", typeof(MessagesPage) },
-        { "Apps", typeof(AppsPage) }
+        { "Apps", typeof(AppsPage) },
+        { "Photos", typeof(PhotosPage) }
     };
 
     public MainPage()
@@ -159,6 +160,7 @@ public sealed partial class MainPage : Page
             "Calls" => CallsNavigationItem,
             "Messages" => MessagesNavigationItem,
             "Apps" => AppsNavigationItem,
+            "Photos" => PhotosNavigationItem,
             "Settings" => MainNavigationView.SettingsItem,
             _ => MainNavigationView.SelectedItem
         };

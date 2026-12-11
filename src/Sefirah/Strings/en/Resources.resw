@@ -1154,6 +1154,57 @@ input text %pwd%</value>
   <data name="FilesNeedWifi" xml:space="preserve">
     <value>Connect your phone and this PC to the same Wi-Fi to send files.</value>
   </data>
+  <data name="Photos" xml:space="preserve">
+    <value>Photos</value>
+  </data>
+  <data name="RecentPhotos" xml:space="preserve">
+    <value>Recent photos</value>
+  </data>
+  <data name="RefreshPhotos" xml:space="preserve">
+    <value>Refresh photos</value>
+  </data>
+  <data name="PhotoCopy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="PhotoSave" xml:space="preserve">
+    <value>Save original ({0})</value>
+  </data>
+  <data name="PhotoPrevious" xml:space="preserve">
+    <value>Previous photo</value>
+  </data>
+  <data name="PhotoNext" xml:space="preserve">
+    <value>Next photo</value>
+  </data>
+  <data name="PhotoShowInFolder" xml:space="preserve">
+    <value>Show in folder</value>
+  </data>
+  <data name="PhotoCopied" xml:space="preserve">
+    <value>Copied</value>
+  </data>
+  <data name="PhotoSaved" xml:space="preserve">
+    <value>Saved as {0}</value>
+  </data>
+  <data name="PhotoSaveFailed" xml:space="preserve">
+    <value>The photo couldn't be saved. Try again.</value>
+  </data>
+  <data name="PhotoLoadFailed" xml:space="preserve">
+    <value>The photo couldn't be loaded. Try again.</value>
+  </data>
+  <data name="PhotosNotConnected" xml:space="preserve">
+    <value>Connect your phone to see its recent photos.</value>
+  </data>
+  <data name="PhotosNoAnswer" xml:space="preserve">
+    <value>Your phone didn't answer. Make sure Sefirah on it is up to date, then refresh.</value>
+  </data>
+  <data name="PhotosOff" xml:space="preserve">
+    <value>Recent photos are turned off. On your phone, open this PC's device settings in Sefirah and turn on Recent photos.</value>
+  </data>
+  <data name="PhotosNoPermission" xml:space="preserve">
+    <value>Sefirah needs access to photos. On your phone, open this PC's device settings in Sefirah and turn on Recent photos.</value>
+  </data>
+  <data name="PhotosEmpty" xml:space="preserve">
+    <value>No photos or screenshots on your phone yet.</value>
+  </data>
   <data name="BluetoothLinkTitle" xml:space="preserve">
     <value>Bluetooth</value>
   </data>
