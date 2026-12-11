@@ -17,6 +17,7 @@ namespace Sefirah.Data.Models;
 [JsonDerivedType(typeof(CallLogInfo), nameof(CallLogInfo))]
 [JsonDerivedType(typeof(ClearNotifications), nameof(ClearNotifications))]
 [JsonDerivedType(typeof(ClipboardInfo), nameof(ClipboardInfo))]
+[JsonDerivedType(typeof(ClipboardReceived), nameof(ClipboardReceived))]
 [JsonDerivedType(typeof(ContactInfo), nameof(ContactInfo))]
 [JsonDerivedType(typeof(ConversationInfo), nameof(ConversationInfo))]
 [JsonDerivedType(typeof(ConversationsRequest), nameof(ConversationsRequest))]

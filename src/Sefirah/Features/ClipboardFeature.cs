@@ -1,8 +1,15 @@
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using CommunityToolkit.WinUI;
 using Sefirah.Data.Models;
+using Sefirah.Helpers;
 using Sefirah.Utils;
+#if WINDOWS
+using Sefirah.Platforms.Windows.Helpers;
+#endif
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 using Windows.System;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 
@@ -18,6 +25,17 @@ public class ClipboardFeature(
     private readonly DispatcherQueue dispatcher = App.MainWindow.DispatcherQueue;
     private bool isMonitoring = false;
     private const int DirectTransferThreshold = 2 * 1024 * 1024; // 2MB threshold
+
+    // A screenshot tool may announce the same picture several times while it adds formats.
+    private static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan RepeatTime = TimeSpan.FromSeconds(4);
+    private const int MaxReadAttempts = 8;
+    private int changeCount;
+    private (string Hash, long SentAt) lastImage;
+
+    /// <summary>Images a device hasn't confirmed yet. They are sent again when its connection changes on the way.</summary>
+    private readonly ConcurrentDictionary<string, (byte[] Image, string MimeType, long SentAt)> unconfirmedImages = new();
+    private static readonly TimeSpan ResendTime = TimeSpan.FromMinutes(1);
 
     private static readonly Dictionary<string, string> SupportedImageFileTypes = new()
     {
@@ -44,6 +62,10 @@ public class ClipboardFeature(
 
     private void OnConnectionStatusChanged(object? sender, PairedDevice device)
     {
+        if (device.IsConnected && unconfirmedImages.TryRemove(device.Id, out var image) &&
+            Environment.TickCount64 - image.SentAt < ResendTime.TotalMilliseconds)
+            _ = ResendAsync(device, image.Image, image.MimeType);
+
         var devicesWithClipboardSync = deviceManager.PairedDevices
             .Where(device => device.IsConnected && device.DeviceSettings.ClipboardSend);
 
@@ -57,7 +79,7 @@ public class ClipboardFeature(
                     logger.Info("Clipboard monitoring stopped");
                     isMonitoring = false;
                 }
-                else if (!isMonitoring)
+                else if (devicesWithClipboardSync.Any() && !isMonitoring)
                 {
                     Clipboard.ContentChanged += OnClipboardContentChanged;
                     logger.Info("Clipboard monitoring started");
@@ -75,6 +97,10 @@ public class ClipboardFeature(
     {
         if (isInternalUpdate) return;
 
+        var change = Interlocked.Increment(ref changeCount);
+        await Task.Delay(SettleTime);
+        if (change != changeCount) return;
+
         await dispatcher.EnqueueAsync(async () =>
         {
             try
@@ -87,7 +113,7 @@ public class ClipboardFeature(
                 if (devicesWithClipboardSync.Count == 0) return;
 
                 logger.Debug("Sending clipboard content");
-                await SendClipboardContentAsync(devicesWithClipboardSync);
+                await SendClipboardContentAsync(devicesWithClipboardSync, change);
             }
             catch (Exception ex)
             {
@@ -104,7 +130,7 @@ public class ClipboardFeature(
         {
             try
             {
-                await SendClipboardContentAsync([device]);
+                await SendClipboardContentAsync([device], null);
             }
             catch (Exception ex)
             {
@@ -113,7 +139,27 @@ public class ClipboardFeature(
         });
     }
 
-    private async Task SendClipboardContentAsync(List<PairedDevice> devices)
+    /// <param name="change">The change of the clipboard this is for, or null if the user asked for it.</param>
+    private async Task SendClipboardContentAsync(List<PairedDevice> devices, int? change)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await ReadAndSendAsync(devices, change is null);
+                return;
+            }
+            catch (COMException ex) when (attempt < MaxReadAttempts)
+            {
+                // The app that copied is still writing, or another one has the clipboard open.
+                logger.Debug($"The clipboard can't be read yet ({ex.HResult:X8})");
+                await Task.Delay(100 * attempt);
+                if (change is not null && change != changeCount) return;
+            }
+        }
+    }
+
+    private async Task ReadAndSendAsync(List<PairedDevice> devices, bool isRequested)
     {
         var dataPackageView = Clipboard.GetContent();
         if (dataPackageView.Contains(StandardDataFormats.Text))
@@ -147,10 +193,13 @@ public class ClipboardFeature(
 
                 logger.Info($"fileName: {file.Name}, fileExtension: {fileExtension}, Mime type: {mimeType}");
 
-                if ((long)(await file.GetBasicPropertiesAsync()).Size > DirectTransferThreshold)
-                    await HandleLargeImageTransfer(file, fileExtension, mimeType, devicesWithImageSync);
-                else
-                    await HandleSmallImageTransfer(await file.OpenStreamForReadAsync(), mimeType, devicesWithImageSync);
+                // A file transfer needs its own connection, which only works on the local network.
+                var isLarge = (long)(await file.GetBasicPropertiesAsync()).Size > DirectTransferThreshold;
+                var inMessage = devicesWithImageSync.Where(d => !isLarge || d.IsOnRelay).ToList();
+                if (inMessage.Count > 0)
+                    await SendImageAsync(await ReadFileAsync(file), mimeType, inMessage, isRequested);
+                foreach (var device in devicesWithImageSync.Except(inMessage))
+                    _ = fileTransferService.Send([file], device, silent: true);
             }
             return;
         }
@@ -159,23 +208,18 @@ public class ClipboardFeature(
         {
             var bitmapRef = await dataPackageView.GetBitmapAsync();
             using var bitmap = await bitmapRef.OpenReadAsync();
-#if WINDOWS
-            var stream = new MemoryStream();
-            var decoder = await BitmapDecoder.CreateAsync(bitmap);
-            var softwareBitmap = await decoder.GetSoftwareBitmapAsync();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream.AsRandomAccessStream());
-            encoder.SetSoftwareBitmap(softwareBitmap);
-            await encoder.FlushAsync();
-            stream.Position = 0;
-#else
-            var stream = bitmap.AsStream();
-#endif
-            await HandleSmallImageTransfer(stream, "image/png", devicesWithImageSync);
+            // All at once, as the clipboard can change again at any time. Working on the picture comes after that.
+            await SendImageAsync(await ImageHelper.ReadStreamBytesAsync(bitmap), UnencodedImage, devicesWithImageSync, isRequested);
         }
     }
-    
 
-    private static async Task TryHandleTextContent(DataPackageView dataPackageView, List<PairedDevice> devices)
+    private static async Task<byte[]> ReadFileAsync(StorageFile file)
+    {
+        using var stream = await file.OpenReadAsync();
+        return await ImageHelper.ReadStreamBytesAsync(stream);
+    }
+
+    private async Task TryHandleTextContent(DataPackageView dataPackageView, List<PairedDevice> devices)
     {
         if (!dataPackageView.Contains(StandardDataFormats.Text)) return;
 
@@ -187,24 +231,81 @@ public class ClipboardFeature(
         
         var message = new ClipboardInfo { Content = text, ClipboardType = "text/plain" };
 
-        devices.ForEach(d => d.SendMessage(message));
+        foreach (var device in devices)
+        {
+            // The text is newer.
+            unconfirmedImages.TryRemove(device.Id, out _);
+            device.SendMessage(message);
+        }
     }
 
-    private async Task HandleLargeImageTransfer(StorageFile file, string fileType, string mimeType, List<PairedDevice> devices)
-    {
-        var metadata = new FileMetadata($"sefirah_clipboard_image.{fileType}", mimeType, (long)(await file.GetBasicPropertiesAsync()).Size);
+    /// <summary>A picture as the clipboard has it, usually an uncompressed bitmap.</summary>
+    private const string UnencodedImage = "image/x-clipboard";
 
-        devices.ForEach(d => fileTransferService.Send([file], d, silent: true));
+    internal async Task SendImageAsync(byte[] image, string mimeType, List<PairedDevice> devices, bool isRequested)
+    {
+        var hash = Convert.ToHexString(SHA256.HashData(image));
+        if (!isRequested && lastImage.Hash == hash && Environment.TickCount64 - lastImage.SentAt < RepeatTime.TotalMilliseconds) return;
+
+        // Encoded for everyone before anything is sent, so that a failure can be tried again as a whole.
+        var messages = new List<(PairedDevice Device, ClipboardInfo Message)>();
+        foreach (var group in devices.GroupBy(GetImageLimit))
+        {
+            var message = await Task.Run(() => EncodeAsync(image, mimeType, group.Key));
+            messages.AddRange(group.Select(device => (device, message)));
+        }
+
+        lastImage = (hash, Environment.TickCount64);
+        foreach (var (device, message) in messages)
+        {
+            unconfirmedImages[device.Id] = (image, mimeType, Environment.TickCount64);
+            device.SendMessage(message);
+        }
     }
 
-    private static async Task HandleSmallImageTransfer(Stream stream, string mimeType, List<PairedDevice> devices)
+    private async Task ResendAsync(PairedDevice device, byte[] image, string mimeType)
     {
-        stream.Position = 0;
-        byte[] buffer = new byte[stream.Length];
-        await stream.ReadExactlyAsync(buffer);
+        try
+        {
+            logger.Info("Sending a clipboard image again, as the connection changed before it was confirmed");
+            device.SendMessage(await Task.Run(() => EncodeAsync(image, mimeType, GetImageLimit(device))));
+        }
+        catch (Exception ex)
+        {
+            logger.Warn("Could not send a clipboard image again", ex);
+        }
+    }
 
-        var message = new ClipboardInfo { Content = Convert.ToBase64String(buffer), ClipboardType = mimeType };
-        devices.ForEach(d => d.SendMessage(message));
+    public void ConfirmImage(PairedDevice device) => unconfirmedImages.TryRemove(device.Id, out _);
+
+    /// <summary>What a connection can carry in a few seconds.</summary>
+    private enum ImageLimit { None, Relay, Bluetooth }
+
+    private static ImageLimit GetImageLimit(PairedDevice device) =>
+        device.IsOnBluetooth ? ImageLimit.Bluetooth : device.IsOnRelay ? ImageLimit.Relay : ImageLimit.None;
+
+    private static async Task<ClipboardInfo> EncodeAsync(byte[] image, string mimeType, ImageLimit limit)
+    {
+#if WINDOWS
+        var isEncoded = mimeType != UnencodedImage;
+        if (limit is ImageLimit.None)
+        {
+            if (!isEncoded) (image, mimeType) = (await ImageShrinker.ToPngAsync(image), "image/png");
+        }
+        else if (limit is ImageLimit.Bluetooth)
+        {
+            if (!isEncoded || image.Length > ImageShrinker.BluetoothBytes / 2)
+                (image, mimeType) = (await ImageShrinker.ShrinkForBluetoothAsync(image), "image/jpeg");
+        }
+        else if (!isEncoded || image.Length > 500 * 1024)
+        {
+            (image, mimeType) = (await ImageShrinker.ShrinkAsync(image, 3_200_000, 0.85), "image/jpeg");
+        }
+#else
+        await Task.CompletedTask;
+        if (mimeType == UnencodedImage) mimeType = "image/png";
+#endif
+        return new ClipboardInfo { Content = Convert.ToBase64String(image), ClipboardType = mimeType };
     }
 
     public async Task SetContentAsync(ClipboardInfo clipboard, PairedDevice sourceDevice)
@@ -219,16 +320,23 @@ public class ClipboardFeature(
             }
 
             await SetContentAsync(file, sourceDevice);
+            sourceDevice.SendMessage(new ClipboardReceived());
             return;
         }
 
         await SetContentAsync(clipboard.Content, sourceDevice);
     }
 
+    public Task CopyImageAsync(StorageFile file) => SetAsync(file, null);
+
     public async Task SetContentAsync(object content, PairedDevice sourceDevice)
     {
-        if (!sourceDevice.DeviceSettings.ClipboardReceive) return;
+        if (sourceDevice.DeviceSettings.ClipboardReceive)
+            await SetAsync(content, sourceDevice.DeviceSettings);
+    }
 
+    private async Task SetAsync(object content, IDeviceSettingsService? settings)
+    {
         await dispatcher.EnqueueAsync(async () =>
         {
             try
@@ -243,17 +351,20 @@ public class ClipboardFeature(
                         dataPackage.Properties.PackageFamilyName = Package.Current.Id.FamilyName;
                         // Pass false as second parameter to indicate the app isn't taking ownership of the files
                         dataPackage.SetStorageItems([file], false);
+                        // Chats and documents take the picture, Explorer the file.
+                        if (SupportedImageFileTypes.ContainsKey(file.FileType.TrimStart('.').ToLowerInvariant()))
+                            dataPackage.SetBitmap(RandomAccessStreamReference.CreateFromFile(file));
                         break;
                     case string textContent:
                         dataPackage.SetText(textContent);
                         Uri.TryCreate(textContent, UriKind.Absolute, out Uri? uri);
                         bool isValidUri = IsValidWebUrl(uri);
 
-                        if (sourceDevice.DeviceSettings.OpenLinksInBrowser && isValidUri)
+                        if (settings is { OpenLinksInBrowser: true } && isValidUri)
                         {
                             await Launcher.LaunchUriAsync(uri);
                         }
-                        else if (sourceDevice.DeviceSettings.ShowClipboardToast)
+                        else if (settings is { ShowClipboardToast: true })
                         {
                             var preview = textContent.Trim();
                             if (preview.Length > 50)

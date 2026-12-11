@@ -154,6 +154,10 @@ public class MessageHandler(
                         playSoundFeature.HandleRemoteState(device, playSound.IsPlaying));
                     break;
 
+                case ClipboardReceived:
+                    clipboardFeature.ConfirmImage(device);
+                    break;
+
                 case PhotoList photoList:
                     photosFeature.HandleList(device, photoList);
                     break;
