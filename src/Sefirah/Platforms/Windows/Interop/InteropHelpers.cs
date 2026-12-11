@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Windows.Graphics;
 
 namespace Sefirah.Platforms.Windows.Interop;
 
@@ -40,4 +42,23 @@ public static class InteropHelpers
 
     [DllImport("user32.dll")]
     public static extern void SetForegroundWindow(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hWnd);
+
+    /// <summary>
+    /// Resizes a window given in effective pixels, like its XAML content. AppWindow sizes are physical pixels.
+    /// Keeps the window inside the visible part of its screen.
+    /// </summary>
+    public static void ResizeScaled(this Window window, int width, int height)
+    {
+        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(window)) / 96.0;
+        var area = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var w = Math.Min((int)Math.Ceiling(width * scale), area.Width);
+        var h = Math.Min((int)Math.Ceiling(height * scale), area.Height);
+        var position = window.AppWindow.Position;
+        window.AppWindow.MoveAndResize(new RectInt32(
+            Math.Clamp(position.X, area.X, area.X + area.Width - w),
+            Math.Clamp(position.Y, area.Y, area.Y + area.Height - h), w, h));
+    }
 }

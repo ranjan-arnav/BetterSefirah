@@ -4,6 +4,9 @@ using Sefirah.Data.Models;
 using Sefirah.ViewModels.Settings;
 using Sefirah.Views.DevicePreferences;
 using Windows.Graphics;
+#if WINDOWS
+using Sefirah.Platforms.Windows.Interop;
+#endif
 using Rect = Windows.Foundation.Rect;
 namespace Sefirah.Views.WindowViews;
 
@@ -23,10 +26,12 @@ public sealed partial class DeviceSettingsWindow : Window
         overlappedPresenter.IsMaximizable = false;
         overlappedPresenter.IsMinimizable = false;
 
-        AppWindow.Resize(new SizeInt32 { Width = 600, Height = 900 });
 #if WINDOWS
+        this.ResizeScaled(600, 900);
         ExtendsContentIntoTitleBar = true;
         BackButton.Loaded += (s, e) => SetRegionsForCustomTitleBar();
+#else
+        AppWindow.Resize(new SizeInt32 { Width = 600, Height = 900 });
 #endif
         var rootFrame = EnsureWindowIsInitialized();
         rootFrame.Navigate(typeof(DeviceSettingsPage), viewModel);

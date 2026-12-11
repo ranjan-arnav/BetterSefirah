@@ -31,7 +31,11 @@ public sealed partial class PasswordInputWindow : Window
         overlapped.IsMinimizable = false;
         overlapped.IsAlwaysOnTop = true;
 
+#if WINDOWS
+        this.ResizeScaled(400, 240);
+#else
         AppWindow.Resize(new SizeInt32 { Width = 400, Height = 240 });
+#endif
         ExtendsContentIntoTitleBar = true;
         Ioc.Default.GetRequiredService<IAppThemeModeService>().ManageAppearance(this);
 
