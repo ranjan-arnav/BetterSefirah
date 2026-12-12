@@ -9,6 +9,9 @@ def patch(f, *reps):
     p.write_text(s, encoding="utf-8")
 # Its own identity, and so its own data.
 patch("Package.appxmanifest", ('Name="Sefirah.Bluetooth.Local" Publisher="CN=Sefirah Local"', 'Name="Sefirah.E2E" Publisher="CN=SefirahE2E"'))
+# Screenshots show the app as it looks on a normal connection, without the welcome pages.
+patch("App.xaml.cs", ('LocalSettings.Values["HasCompletedOnboarding"] == null;', 'LocalSettings.Values["HasCompletedOnboarding"] == null && Environment.GetEnvironmentVariable("SEFIRAH_DEMO") is null;'))
+patch("Data/Models/PairedDevice.cs", ("Connected when IsOnRelay =>", 'Connected when IsOnRelay && Environment.GetEnvironmentVariable("SEFIRAH_DEMO") is null =>'))
 patch("Services/Socket/MobileRelay.cs", ('uri.Scheme != "wss"', 'uri.Scheme is not ("wss" or "ws")'))
 patch("Services/NetworkService.cs", ("Enumerable.Range(5150, 20)", "Enumerable.Range(5250, 20)"))  # Apart from the installed app.
 patch("Services/Socket/BluetoothLink.cs", ("""        await Task.CompletedTask;
@@ -98,6 +101,61 @@ patch("Services/NetworkService.MobileRelay.cs", ("            logger.Debug($\"{k
             {
                 var logs = Ioc.Default.GetRequiredService<Sefirah.ViewModels.CallsPageViewModel>().CallLogs;
                 System.IO.File.AppendAllText(Environment.GetEnvironmentVariable("CALL_LOG")!, "HISTORY|" + string.Join(",", logs.Select(l => l.CallContact.DisplayName)) + "\\n");
+            });
+        }
+        // Test hook: screenshots of a window, or switching pages for them.
+        if (Environment.GetEnvironmentVariable("CALL_LOG") + ".shot" is var shot && System.IO.File.Exists(shot))
+        {
+            var request = System.IO.File.ReadAllText(shot).Split('|');
+            System.IO.File.Delete(shot);
+            App.MainWindow.DispatcherQueue.TryEnqueue(async () =>
+            {
+                void Log(string text) => System.IO.File.AppendAllText(Environment.GetEnvironmentVariable("CALL_LOG")!, "SHOT|" + text + "\\n");
+                try
+                {
+                    static T? Find<T>(DependencyObject root) where T : class
+                    {
+                        if (root is T found) return found;
+                        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+                            if (Find<T>(VisualTreeHelper.GetChild(root, i)) is { } child) return child;
+                        return null;
+                    }
+                    var callWindow = typeof(Sefirah.Features.CallFeature).GetProperty("ActiveCallWindow", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                        .GetValue(Ioc.Default.GetRequiredService<ICallFeature>()) as Window;
+                    switch (request[0])
+                    {
+                        case "page":
+                            Find<Sefirah.Views.MainPage>(App.MainWindow.Content)!.NavigateToPage(request[1]);
+                            Log("page");
+                            break;
+                        case "conv":
+                            var messages = Ioc.Default.GetRequiredService<Sefirah.ViewModels.MessagesViewModel>();
+                            messages.SelectedConversation = messages.Conversations.First(c => c.ThreadId == long.Parse(request[1]));
+                            Log("conv");
+                            break;
+                        case "size":
+                            (request.Length > 3 && request[3] == "call" ? callWindow!.AppWindow : App.MainWindow.AppWindow).Resize(new Windows.Graphics.SizeInt32 { Width = int.Parse(request[1]), Height = int.Parse(request[2]) });
+                            Log("size");
+                            break;
+                        case "save":
+                            var element = (request[2] == "call" ? callWindow!.Content : App.MainWindow.Content)!;
+                            var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+                            await bitmap.RenderAsync(element);
+                            var pixels = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(await bitmap.GetPixelsAsync());
+                            using (var image = new SkiaSharp.SKBitmap(bitmap.PixelWidth, bitmap.PixelHeight, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul))
+                            {
+                                System.Runtime.InteropServices.Marshal.Copy(pixels, 0, image.GetPixels(), pixels.Length);
+                                using var file = System.IO.File.Create(request[1]);
+                                image.Encode(file, SkiaSharp.SKEncodedImageFormat.Png, 100);
+                            }
+                            Log($"saved|{bitmap.PixelWidth}|{bitmap.PixelHeight}|{element.XamlRoot?.RasterizationScale}");
+                            break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log("error|" + ex.ToString().Replace("\\n", " "));
+                }
             });
         }
         // Test hook: the reconnect button.

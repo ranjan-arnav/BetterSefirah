@@ -14,4 +14,6 @@ python tests\e2e\run.py images    # clipboard images over a slow Bluetooth link
 python tests\e2e\run.py 60        # drops the connection 60 times
 ```
 
+`python tests\e2e\screenshots.py` makes the screenshots of the README, with made-up people and pictures.
+
 `build_desktop.py` patches its copy of the source by exact text, so it fails with the name of the file when such a line has changed.

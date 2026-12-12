@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from websockets.asyncio.client import connect
 A = Path(__file__).resolve().parents[2]/"artifacts"; T = A/"tmp"; DOTNET = A/"toolchain/dotnet/dotnet.exe"
 DATA = Path(os.environ["LOCALAPPDATA"])/"SefirahE2E"; D = DATA/"Sefirah.E2E/LocalState"
+PHONE_NAME, PHONE_MODEL = "Sim Phone", "SIM"
 URL, ID, TOKEN, LOG = "ws://127.0.0.1:18787/sefirah", "simphone01", secrets.token_urlsafe(32), T/"calls.log"
 APPENV = dict(os.environ, DOTNET_ROOT=str(A/"toolchain/dotnet"), CALL_LOG=str(LOG)); NOWIN = subprocess.CREATE_NO_WINDOW
 def start_app(): return subprocess.Popen([DOTNET, T/"deskout/Sefirah.dll"], cwd=T/"deskout", env=APPENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -29,7 +30,7 @@ class Phone:
             try: s.t.do_handshake(); break
             except ssl.SSLWantReadError: await s.flush(); s.i.write(await asyncio.wait_for(s.ws.recv(), 20))
         await s.flush(); s.reader = asyncio.create_task(s.read()); await s.wait("Authentication")
-        await s.say({"type": "Authentication", "deviceId": ID, "deviceName": "Sim Phone", "publicKey": PUB, "model": "SIM"}); await s.wait("DeviceInfo"); return s
+        await s.say({"type": "Authentication", "deviceId": ID, "deviceName": PHONE_NAME, "publicKey": PUB, "model": PHONE_MODEL}); await s.wait("DeviceInfo"); return s
     async def flush(s):
         if s.o.pending: await s.ws.send(s.o.read())
     async def read(s):
@@ -262,7 +263,7 @@ async def main():
     async def lan():
         x = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); x.check_hostname = False; x.verify_mode = ssl.CERT_NONE; x.load_cert_chain(T/"phone.pem")
         r, w = await asyncio.open_connection("127.0.0.1", port, ssl=x, limit=2**24)
-        w.write((json.dumps({"type": "Authentication", "deviceId": ID, "deviceName": "Sim Phone", "publicKey": PUB, "model": "SIM"})+"\n").encode()); await w.drain()
+        w.write((json.dumps({"type": "Authentication", "deviceId": ID, "deviceName": PHONE_NAME, "publicKey": PUB, "model": PHONE_MODEL})+"\n").encode()); await w.drain()
         while b'"DeviceInfo"' not in await asyncio.wait_for(r.readline(), 10): pass
         return r, w
     r, w = await lan()
@@ -284,19 +285,25 @@ async def main():
         async with BluetoothPhone(bt) as p: await usable(p, t, "Wi-Fi lost: Bluetooth takes over at once"); assert time.time()-t < 5, "too slow"
         w.close()
 
-assert not DATA.exists(), f"{DATA} already exists and may hold real app data"
-procs = [start_app()]
-try:
-    for _ in range(80):
-        if (D/"Sefirah.pfx").exists() and (D/"sefirah.db").exists(): break
-        time.sleep(.5)
-    time.sleep(4); procs[0].kill(); procs[0].wait()
-    LOG.unlink(missing_ok=True)
-    c = sqlite3.connect(D/"sefirah.db"); c.execute("insert into PairedDeviceEntity(DeviceId,Name,Model,Certificate,Addresses) values(?,?,?,?,?)", (ID, "Sim Phone", "SIM", cert.public_bytes(S.Encoding.DER), json.dumps([{"Address": "10.255.255.1", "IsEnabled": True}]))); c.commit(); c.close()
-    (D/"Devices"/ID).mkdir(parents=True, exist_ok=True)
-    (D/"Devices"/ID/"settings.json").write_text(json.dumps({"MobileRelayCode": f"{URL}#{TOKEN}", "ClipboardSend": False, "ClipboardReceive": False, "ShowNotificationToast": False, "AdbAutoConnect": False}))
-    procs += [start_relay()]; time.sleep(2); procs += [start_app()]; asyncio.run(main())
-finally:
-    for p in procs:
-        if p.poll() is None: p.kill(); p.wait()
-    time.sleep(1); (T/"app.log").write_bytes(b"".join(f.read_bytes() for f in (D/"Logs").glob("*.log"))); shutil.rmtree(DATA, ignore_errors=True)
+def session(entry, settings=None):
+    """Starts a fresh desktop app paired with the simulated phone, runs entry, and removes the app's data again."""
+    assert not DATA.exists(), f"{DATA} already exists and may hold real app data"
+    global procs
+    procs = [start_app()]
+    try:
+        for _ in range(80):
+            if (D/"Sefirah.pfx").exists() and (D/"sefirah.db").exists(): break
+            time.sleep(.5)
+        time.sleep(4); procs[0].kill(); procs[0].wait()
+        LOG.unlink(missing_ok=True)
+        c = sqlite3.connect(D/"sefirah.db"); c.execute("insert into PairedDeviceEntity(DeviceId,Name,Model,Certificate,Addresses) values(?,?,?,?,?)", (ID, PHONE_NAME, PHONE_MODEL, cert.public_bytes(S.Encoding.DER), json.dumps([{"Address": "10.255.255.1", "IsEnabled": True}]))); c.commit(); c.close()
+        (D/"Devices"/ID).mkdir(parents=True, exist_ok=True)
+        (D/"Devices"/ID/"settings.json").write_text(json.dumps({"MobileRelayCode": f"{URL}#{TOKEN}", "ClipboardSend": False, "ClipboardReceive": False, "ShowNotificationToast": False, "AdbAutoConnect": False} | (settings or {})))
+        procs += [start_relay()]; time.sleep(2); procs += [start_app()]; asyncio.run(entry())
+    finally:
+        for p in procs:
+            if p.poll() is None: p.kill(); p.wait()
+        time.sleep(1); (T/"app.log").write_bytes(b"".join(f.read_bytes() for f in (D/"Logs").glob("*.log"))); shutil.rmtree(DATA, ignore_errors=True)
+
+if __name__ == "__main__":
+    session(main)
