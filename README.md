@@ -67,7 +67,8 @@ Support for linux is limited. Some features may not available on Linux that are 
 - If ADB is connected, the desktop app will attempt to grant this permission automatically when the device comes online.
 
 ### **Calls**
-- The audio of a call stays on your phone, unless Bluetooth calling works on your PC. That part is up to Windows.
+- The audio of a call stays on your phone, unless Bluetooth calling works on your PC. That part is up to Windows. If **Transfer to PC** does nothing, remove the phone in the Bluetooth settings of Windows and pair it again from Sefirah.
+- The sound of calls in apps like WhatsApp always stays on the phone. Use the app's own Windows version to talk on the PC.
 - App calls are recognized by their notification, so the app needs notification access, and an app that shows no call notification can't be supported.
 
 ## Installation
