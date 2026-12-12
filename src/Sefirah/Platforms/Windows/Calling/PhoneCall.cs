@@ -16,7 +16,7 @@ public sealed partial class PhoneCall(WinRTPhoneCall call, string transportDevic
     public CallingPhoneCallAudioDevice AudioDevice => MapAudioDevice(call.AudioDevice);
     public string CallId => call.CallId;
     public CallingPhoneCallStatus Status => MapWinRtStatus(call.Status);
-    public bool IsMuted => call.IsMuted;
+    public bool IsMuted => call.IsMuted || CallMicrophone.IsMuted(call.CallId);
 
     public event EventHandler? AudioDeviceChanged
     {
@@ -109,11 +109,24 @@ public sealed partial class PhoneCall(WinRTPhoneCall call, string transportDevic
     public async Task<CallingPhoneCallOperationStatus> ResumeFromHoldAsync() =>
         MapOpStatus(await call.ResumeFromHoldAsync());
 
-    public async Task<CallingPhoneCallOperationStatus> MuteAsync() =>
-        MapOpStatus(await call.MuteAsync());
+    public async Task<CallingPhoneCallOperationStatus> MuteAsync()
+    {
+        var result = MapOpStatus(await call.MuteAsync());
+        if (call.AudioDevice is not PhoneCallAudioDevice.LocalDevice) return result;
 
-    public async Task<CallingPhoneCallOperationStatus> UnmuteAsync() =>
-        MapOpStatus(await call.UnmuteAsync());
+        // The caller hears this PC's microphone, which muting the call leaves on.
+        var muted = await Task.Run(() => CallMicrophone.Mute(call.CallId, Ioc.Default.GetRequiredService<ILogger>()));
+        isMutedChanged?.Invoke(this, EventArgs.Empty);
+        return muted ? CallingPhoneCallOperationStatus.Succeeded : result;
+    }
+
+    public async Task<CallingPhoneCallOperationStatus> UnmuteAsync()
+    {
+        var result = MapOpStatus(await call.UnmuteAsync());
+        await Task.Run(() => CallMicrophone.Unmute(call.CallId));
+        isMutedChanged?.Invoke(this, EventArgs.Empty);
+        return result;
+    }
 
     public async Task<IPhoneCallInfo> GetPhoneCallInfoAsync()
     {
