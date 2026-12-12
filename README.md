@@ -113,6 +113,7 @@ The official apps are on the [Microsoft Store](https://apps.microsoft.com/detail
 8. **Away from Wi-Fi**: <a name="away-from-wi-fi"></a>
    - **Bluetooth**: Pair the phone with your PC, and allow **Nearby devices** in the Android app. Nothing else to set up.
    - **Mobile data**: Set up a [relay](./relay/README.md), for example on a free Cloudflare account, then enter its code in the device settings of both apps. Your devices encrypt the connection between them, so the relay can't read it.
+   - **Order**: Bluetooth comes before mobile data. To use mobile data first, change **Connection priority** in the PC's device settings, under **Device addresses**. Wi-Fi always comes first.
 
 9. **Screen Mirroring using [Scrcpy](https://github.com/Genymobile/scrcpy)**:
    - [Download](https://github.com/Genymobile/scrcpy/releases) and extract scrcpy, then set its location in the app's settings, where you can also choose how it starts.
@@ -125,7 +126,7 @@ Your devices use the best connection there is, and change over by themselves wit
 
 | | Wi-Fi | Bluetooth | Mobile data relay |
 | --- | :---: | :---: | :---: |
-| **Priority** | 1 | 2 | 3 |
+| **Priority** | 1 | 2, or 3 if you choose | 3, or 2 if you choose |
 | Notifications, SMS, calls, call history | ✅ | ✅ | ✅ |
 | Clipboard text and images | ✅ | ✅ | ✅ |
 | Recent photos | ✅ | ✅ | ✅ |

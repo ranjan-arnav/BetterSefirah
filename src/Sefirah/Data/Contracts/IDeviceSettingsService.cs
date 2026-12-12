@@ -6,6 +6,9 @@ public interface IDeviceSettingsService : IBaseSettingsService, INotifyPropertyC
 {
     string MobileRelayCode { get; set; }
 
+    /// <summary>Whether the phone should use the relay before Bluetooth. The local network always comes first.</summary>
+    bool PreferRelay { get; set; }
+
     /// <summary>Whether to reach the phone over Bluetooth when it is nearby and not on the local network.</summary>
     bool BluetoothLink { get; set; }
 

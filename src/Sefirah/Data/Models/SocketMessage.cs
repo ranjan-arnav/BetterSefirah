@@ -24,6 +24,7 @@ namespace Sefirah.Data.Models;
 [JsonDerivedType(typeof(ConversationsRequest), nameof(ConversationsRequest))]
 [JsonDerivedType(typeof(DeviceInfo), nameof(DeviceInfo))]
 [JsonDerivedType(typeof(DialResult), nameof(DialResult))]
+[JsonDerivedType(typeof(ConnectionPriority), nameof(ConnectionPriority))]
 [JsonDerivedType(typeof(Disconnect), nameof(Disconnect))]
 [JsonDerivedType(typeof(DndState), nameof(DndState))]
 [JsonDerivedType(typeof(ClipboardTransfer), nameof(ClipboardTransfer))]
@@ -169,6 +170,15 @@ public class CallAction : SocketMessage
     public required string PhoneNumber { get; set; }
 
     public CallActionType ActionType { get; set; }
+}
+
+/// <summary>
+/// The order for connections that aren't the local network, which always comes first. The phone chooses between them.
+/// </summary>
+public class ConnectionPriority : SocketMessage
+{
+    /// <summary>The relay before Bluetooth.</summary>
+    public bool PreferRelay { get; set; }
 }
 
 /// <summary>Whether the phone is calling the number from a <see cref="CallAction"/>.</summary>

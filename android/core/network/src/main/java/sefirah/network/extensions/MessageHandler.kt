@@ -27,6 +27,7 @@ import sefirah.domain.model.NotificationReply
 import sefirah.domain.model.PairMessage
 import sefirah.domain.model.PairedDevice
 import sefirah.domain.model.PhotoListRequest
+import sefirah.domain.model.ConnectionPriority
 import sefirah.domain.model.PhotoRequest
 import sefirah.domain.model.PlaySound
 import sefirah.domain.model.PlaybackInfo
@@ -90,6 +91,7 @@ suspend fun NetworkService.handleMessage(device: BaseRemoteDevice, message: Sock
                 is BatteryState -> remoteDeviceStatusFeature.updateBattery(device.deviceId, message)
                 is BluetoothPairingRequest -> bluetoothPairingHandler.handleBluetoothRequest(device.deviceId)
                 is PlaySound -> playSoundFeature.handle(device.deviceId, message)
+                is ConnectionPriority -> setConnectionPriority(device.deviceId, message.preferRelay)
                 else -> {}
             }
         }

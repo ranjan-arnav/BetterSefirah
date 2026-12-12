@@ -98,6 +98,7 @@ public partial class NetworkService(
         if (device.IsConnected)
         {
             await SendDeviceInfo(device);
+            device.SendMessage(new ConnectionPriority { PreferRelay = device.DeviceSettings.PreferRelay });
 
             if (device.DeviceSettings.AdbAutoConnect && device.Client?.RelayDeviceId is null)
             {

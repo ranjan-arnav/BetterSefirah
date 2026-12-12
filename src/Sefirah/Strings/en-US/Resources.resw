@@ -1226,6 +1226,18 @@ input text %pwd%</value>
   <data name="MobileRelayInvalidCode" xml:space="preserve">
     <value>Enter a valid relay code.</value>
   </data>
+  <data name="ConnectionPriorityTitle" xml:space="preserve">
+    <value>Connection priority</value>
+  </data>
+  <data name="ConnectionPrioritySummary" xml:space="preserve">
+    <value>Which connection to use when your phone and this PC aren't on the same Wi-Fi. Wi-Fi always comes first, as only it can carry everything.</value>
+  </data>
+  <data name="ConnectionPriorityBluetoothFirst" xml:space="preserve">
+    <value>Wi-Fi, then Bluetooth, then mobile data</value>
+  </data>
+  <data name="ConnectionPriorityRelayFirst" xml:space="preserve">
+    <value>Wi-Fi, then mobile data, then Bluetooth</value>
+  </data>
   <data name="MobileRelayConnected" xml:space="preserve">
     <value>Relay connected</value>
   </data>

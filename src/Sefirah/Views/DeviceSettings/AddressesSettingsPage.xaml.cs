@@ -1,4 +1,5 @@
 using Sefirah.ViewModels.Settings;
+using Sefirah.Data.Models;
 using Sefirah.Services.Socket;
 
 namespace Sefirah.Views.DeviceSettings;
@@ -24,6 +25,7 @@ public sealed partial class AddressesSettingsPage : Page
         {
             ViewModel = viewModel;
             BluetoothLinkSwitch.IsOn = ViewModel.Device.DeviceSettings.BluetoothLink;
+            ConnectionPriorityBox.SelectedIndex = ViewModel.Device.DeviceSettings.PreferRelay ? 1 : 0;
             RelayStatus.Text = string.IsNullOrEmpty(ViewModel.Device.DeviceSettings.MobileRelayCode)
                 ? "MobileRelayDisabled".GetLocalizedResource()
                 : "MobileRelayConfigured".GetLocalizedResource();
@@ -38,6 +40,17 @@ public sealed partial class AddressesSettingsPage : Page
     private void OnBluetoothLinkToggled(object sender, RoutedEventArgs e)
     {
         ViewModel.Device.DeviceSettings.BluetoothLink = BluetoothLinkSwitch.IsOn;
+    }
+
+    private void OnConnectionPriorityChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ViewModel is null || ConnectionPriorityBox.SelectedIndex < 0) return;
+        var preferRelay = ConnectionPriorityBox.SelectedIndex == 1;
+        if (ViewModel.Device.DeviceSettings.PreferRelay == preferRelay) return;
+
+        ViewModel.Device.DeviceSettings.PreferRelay = preferRelay;
+        // The phone chooses the connection, so it needs to know at once.
+        ViewModel.Device.SendMessage(new ConnectionPriority { PreferRelay = preferRelay });
     }
 
     private void OnSaveRelay(object sender, RoutedEventArgs e)

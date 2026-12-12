@@ -121,6 +121,14 @@ data class CallAction(
     val callId: String? = null
 ) : SocketMessage()
 
+/**
+ * The order the desktop wants for connections that aren't the local network, which always comes first.
+ * @property preferRelay the relay before Bluetooth
+ */
+@Serializable
+@SerialName("ConnectionPriority")
+data class ConnectionPriority(val preferRelay: Boolean) : SocketMessage()
+
 /** Whether the phone is calling the number from a [CallAction]. */
 @Serializable
 @SerialName("DialResult")

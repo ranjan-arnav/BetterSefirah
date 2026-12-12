@@ -36,9 +36,6 @@ class DeviceConnection(
     val isRelay: Boolean = false,
     val isBluetooth: Boolean = false
 ) {
-    /** Good enough not to look for the PC on the relay. */
-    val isDirect: Boolean get() = !isRelay || isBluetooth
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val closeMutex = Mutex()
     private val outbound = Channel<SocketMessage>(Channel.UNLIMITED)

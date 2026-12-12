@@ -387,9 +387,7 @@ class NetworkService : Service() {
 
             for ((id, attempt) in attempts.toMap()) {
                 val device = devices[id]
-                if (codes[id] != attempt.code || device?.connectionState?.isForcedDisconnect == true ||
-                    (connections[id]?.isDirect == true)
-                ) attempt.job.cancel()
+                if (codes[id] != attempt.code || device?.connectionState?.isForcedDisconnect == true || hasBetterThanRelay(id)) attempt.job.cancel()
                 if (attempt.job.isCompleted) {
                     attempts.remove(id)
                     if (codes[id] == attempt.code) retries.getOrPut(id, ::RelayRetry).ended(attempt.startedAt)
@@ -398,11 +396,11 @@ class NetworkService : Service() {
             }
 
             for ((id, device) in devices) {
-                // Start at once when the local connection ends.
-                if (connections[id]?.isDirect == true) retries.remove(id)
+                // Start at once when the better connection ends.
+                if (hasBetterThanRelay(id)) retries.remove(id)
 
                 // Alongside a local attempt too. Away from home that one can only time out.
-                if (device.connectionState.isConnected || device.connectionState.isForcedDisconnect ||
+                if ((device.connectionState.isConnected && !improves(id, isBluetooth = false)) || device.connectionState.isForcedDisconnect ||
                     id in attempts || device.certificate.isEmpty()
                 ) continue
 
@@ -427,17 +425,46 @@ class NetworkService : Service() {
         }
     }
 
-    /** Waits until there is no local connection to the PC. Bluetooth is slower than that, but better than the relay. */
+    /** Waits until Bluetooth is the best way to the PC there is. Its place after the relay or before it is the desktop's choice. */
     private suspend fun awaitBluetoothTurn(deviceId: String) {
         fun isWanted(device: PairedDevice?) = device != null && !device.connectionState.isForcedDisconnect &&
-            (!device.connectionState.isConnected || connections[deviceId]?.isDirect == false)
+            (!device.connectionState.isConnected || improves(deviceId, isBluetooth = true))
 
         while (true) {
-            deviceManager.pairedDevices.first { devices -> isWanted(devices.firstOrNull { it.deviceId == deviceId }) }
+            // Also checked every few seconds, as the desktop can change the order at any time.
+            withTimeoutOrNull(PRIORITY_CHECK_MS) {
+                deviceManager.pairedDevices.first { devices -> isWanted(devices.firstOrNull { it.deviceId == deviceId }) }
+            } ?: continue
             // Let a local connection that is just being made win.
             delay(BLUETOOTH_DELAY_MS)
             if (isWanted(deviceManager.getPairedDevice(deviceId))) return
         }
+    }
+
+    /** Lower is better. The local network always comes first, then Bluetooth and the relay in the desktop's order. */
+    private fun rankOf(deviceId: String, isRelay: Boolean, isBluetooth: Boolean): Int = when {
+        !isRelay -> 0
+        isBluetooth != RelaySettings.prefersRelay(this, deviceId) -> 1
+        else -> 2
+    }
+
+    private fun rankOf(connection: DeviceConnection) = rankOf(connection.deviceId, connection.isRelay, connection.isBluetooth)
+
+    /** Whether Bluetooth, or else the relay, would be better than the connection to [deviceId] there is. */
+    private fun improves(deviceId: String, isBluetooth: Boolean): Boolean {
+        val current = connections[deviceId] ?: return true
+        return rankOf(deviceId, isRelay = true, isBluetooth = isBluetooth) < rankOf(current)
+    }
+
+    /** Not the relay itself, which must not end its own connection. */
+    private fun hasBetterThanRelay(deviceId: String): Boolean =
+        connections[deviceId]?.let { rankOf(it) < rankOf(deviceId, isRelay = true, isBluetooth = false) } == true
+
+    /** The desktop changed the order of Bluetooth and the relay. */
+    fun setConnectionPriority(deviceId: String, preferRelay: Boolean) {
+        if (RelaySettings.prefersRelay(this, deviceId) == preferRelay) return
+        RelaySettings.savePrefersRelay(this, deviceId, preferRelay)
+        relayWake.trySend(Unit)
     }
 
     /** Ends local connections whose network is gone, without waiting for them to time out. */
@@ -531,8 +558,10 @@ class NetworkService : Service() {
             return
         }
 
-        // Bluetooth takes over from the relay. Otherwise the connection there is stays.
-        val relayed = connections[device.deviceId]?.takeIf { isBluetooth && !it.isDirect }
+        // A better link takes over from a worse one, in the desktop's order. Otherwise the connection there is stays.
+        val relayed = connections[device.deviceId]?.takeIf {
+            isRelay && it.isRelay && rankOf(device.deviceId, isRelay = true, isBluetooth = isBluetooth) < rankOf(it)
+        }
         if (isRelay && ((device.connectionState.isConnected && relayed == null) || device.connectionState.isForcedDisconnect)) {
             sslSocket.close()
             return
@@ -1066,6 +1095,7 @@ class NetworkService : Service() {
         private const val MIN_RELAY_RETRY_MS = 3_000L
         private const val MAX_RELAY_RETRY_MS = 60_000L
         private const val BLUETOOTH_DELAY_MS = 1_500L
+        private const val PRIORITY_CHECK_MS = 5_000L
         val PORT_RANGE = 5150..5169
         const val TAG = "NetworkService"
         const val DEVICE_ID_EXTRA = "device_id"

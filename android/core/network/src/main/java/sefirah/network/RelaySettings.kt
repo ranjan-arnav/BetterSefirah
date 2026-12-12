@@ -28,6 +28,17 @@ object RelaySettings {
 
     fun isEnabled(context: Context, deviceId: String): Boolean = load(context, deviceId).isNotEmpty()
 
+    /** As the desktop wants it: the relay before Bluetooth. */
+    fun prefersRelay(context: Context, deviceId: String): Boolean =
+        context.getSharedPreferences("mobile_data_relay", Context.MODE_PRIVATE).getBoolean("$PREFER_RELAY$deviceId", false)
+
+    fun savePrefersRelay(context: Context, deviceId: String, preferRelay: Boolean) {
+        context.getSharedPreferences("mobile_data_relay", Context.MODE_PRIVATE).edit()
+            .putBoolean("$PREFER_RELAY$deviceId", preferRelay).apply()
+    }
+
+    private const val PREFER_RELAY = "prefer_relay:"
+
     fun save(context: Context, deviceId: String, code: String) {
         require(code.isEmpty() || isValid(code))
         val editor = context.getSharedPreferences("mobile_data_relay", Context.MODE_PRIVATE).edit()

@@ -11,6 +11,12 @@ internal sealed partial class DeviceSettingsService(string deviceId) : BaseDevic
         set => Set(value);
     }
 
+    public bool PreferRelay
+    {
+        get => Get(false);
+        set => Set(value);
+    }
+
     public bool BluetoothLink
     {
         get => Get(true);

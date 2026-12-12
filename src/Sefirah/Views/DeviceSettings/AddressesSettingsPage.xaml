@@ -96,6 +96,13 @@
                 <Button Click="OnDisableRelay" Content="{helpers:ResourceString Name=MobileRelayDisable}" />
             </StackPanel>
             <TextBlock x:Name="RelayStatus" TextWrapping="Wrap" />
+
+            <TextBlock FontSize="16" Text="{helpers:ResourceString Name=ConnectionPriorityTitle}" />
+            <TextBlock TextWrapping="Wrap" Text="{helpers:ResourceString Name=ConnectionPrioritySummary}" />
+            <ComboBox x:Name="ConnectionPriorityBox" MinWidth="280" SelectionChanged="OnConnectionPriorityChanged">
+                <ComboBoxItem Content="{helpers:ResourceString Name=ConnectionPriorityBluetoothFirst}" />
+                <ComboBoxItem Content="{helpers:ResourceString Name=ConnectionPriorityRelayFirst}" />
+            </ComboBox>
         </StackPanel>
     </ScrollViewer>
 </Page>

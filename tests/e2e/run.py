@@ -274,7 +274,11 @@ async def main():
     w.close()
 
     async with Bluetooth() as bt:
-        async with BluetoothPhone(bt) as p: await usable(p, time.time(), "works over Bluetooth")
+        async with BluetoothPhone(bt) as p:
+            await usable(p, time.time(), "works over Bluetooth"); assert (await p.wait("ConnectionPriority"))["preferRelay"] is False
+            t = time.time()
+            async with Phone() as r:
+                assert "preferRelay" in await r.wait("ConnectionPriority"); await usable(r, t, "the relay takes over from Bluetooth when the phone prefers it")
         async with Phone() as p:
             await usable(p, time.time(), "Bluetooth lost: the relay takes over"); t = time.time()
             async with BluetoothPhone(bt) as b:
