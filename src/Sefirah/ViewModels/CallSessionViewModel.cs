@@ -72,14 +72,23 @@ public sealed partial class CallSessionViewModel : BaseViewModel, IDisposable
         call.StatusChanged += OnCallStatusChanged;
         call.AudioDeviceChanged += OnCallAudioDeviceChanged;
         call.IsMutedChanged += OnCallIsMutedChanged;
+        Logger.Info($"Call window for {call.GetType().Name}: {call.Status}, audio {call.AudioDevice}");
         RefreshStatus();
         RefreshAudioDevice();
         RefreshMuted();
     }
 
-    private void OnCallStatusChanged(object? sender, EventArgs e) => dispatcher.TryEnqueue(RefreshStatus);
+    private void OnCallStatusChanged(object? sender, EventArgs e)
+    {
+        Logger.Info($"Call {PhoneCall.GetType().Name}: {PhoneCall.Status}, audio {PhoneCall.AudioDevice}");
+        dispatcher.TryEnqueue(RefreshStatus);
+    }
 
-    private void OnCallAudioDeviceChanged(object? sender, EventArgs e) => dispatcher.TryEnqueue(RefreshAudioDevice);
+    private void OnCallAudioDeviceChanged(object? sender, EventArgs e)
+    {
+        Logger.Info($"Call audio moved to {PhoneCall.AudioDevice}");
+        dispatcher.TryEnqueue(RefreshAudioDevice);
+    }
 
     private void OnCallIsMutedChanged(object? sender, EventArgs e) => dispatcher.TryEnqueue(RefreshMuted);
 
@@ -198,7 +207,15 @@ public sealed partial class CallSessionViewModel : BaseViewModel, IDisposable
             ? CallingPhoneCallAudioDevice.LocalDevice
             : CallingPhoneCallAudioDevice.RemoteDevice;
 
-        await PhoneCall.ChangeAudioDeviceAsync(next);
+        var first = await PhoneCall.ChangeAudioDeviceAsync(next);
+        Logger.Info($"Moving the call audio to {next}: {first}, now {PhoneCall.AudioDevice}");
+        if (first is CallingPhoneCallOperationStatus.Succeeded) return;
+
+        // Windows only moves the audio for the app that is connected to the phone's line.
+        Logger.Warn($"Could not move the call audio to {next}. Connecting to the phone line again");
+        await Ioc.Default.GetRequiredService<IPhoneLineService>().RefreshStateAsync();
+        var result = await PhoneCall.ChangeAudioDeviceAsync(next);
+        if (result is not CallingPhoneCallOperationStatus.Succeeded) Logger.Warn($"Moving the call audio failed again: {result}");
     }
 
     [RelayCommand]

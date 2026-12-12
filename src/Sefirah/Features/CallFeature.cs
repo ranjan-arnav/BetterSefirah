@@ -296,6 +296,7 @@ public class CallFeature(
         {
             if (await phoneLineService.DialAsync(phoneNumber) || deviceManager.ActiveDevice is not { } device) return;
 
+            logger.Info("Calling through the phone, as Windows' Bluetooth line isn't ready");
             var problem = await DialOnPhoneAsync(device, phoneNumber);
             if (problem is null)
             {

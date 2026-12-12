@@ -27,6 +27,10 @@ public sealed class PhoneLineService(
     private readonly SemaphoreSlim refreshLock = new(1);
     private bool initialized;
 
+    /// <summary>Tries the line again while it can't connect, such as when the phone's Bluetooth isn't connected yet.</summary>
+    private CancellationTokenSource? retry;
+    private static readonly TimeSpan[] RetryDelays = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60)];
+
     private PairedDevice? ActiveDevice => deviceManager.ActiveDevice;
     private string? StandaloneTransportId =>
         ApplicationData.Current.LocalSettings.Values[Constants.LocalSettings.StandaloneBluetoothPhone] as string;
@@ -142,7 +146,12 @@ public sealed class PhoneLineService(
         await RefreshStateAsync();
     }
 
-    private void OnCallStateChanged(object? sender, object e) => CheckActiveCalls();
+    private async void OnCallStateChanged(object? sender, object e)
+    {
+        // Windows knows the phone is there. Its audio can only come to this PC with the line connected.
+        if (LineStatus is not CallingLineStatus.Ready) await RefreshStateAsync();
+        CheckActiveCalls();
+    }
 
     private async void CheckActiveCalls(PhoneLine line)
     {
@@ -257,8 +266,9 @@ public sealed class PhoneLineService(
                 return false;
             }
 
+            logger.Info("Calling through Windows' Bluetooth line");
             CallStateChanged?.Invoke(this, new PhoneCall(phoneCall, transportId));
-            await phoneCall.ChangeAudioDeviceAsync(PhoneCallAudioDevice.LocalDevice);
+            logger.Info($"Moving the new call's audio to this PC: {await phoneCall.ChangeAudioDeviceAsync(PhoneCallAudioDevice.LocalDevice)}");
             return true;
         }
         catch (Exception ex)
@@ -301,12 +311,41 @@ public sealed class PhoneLineService(
 
             var status = await ConnectTransportAsync(transportId, cancellationToken);
             if (device == ActiveDevice && string.Equals(transportId, ActiveTransportId, StringComparison.OrdinalIgnoreCase))
+            {
                 SetLineStatus(status);
+                ScheduleRetry(status);
+            }
         }
         finally
         {
             refreshLock.Release();
         }
+    }
+
+    private void ScheduleRetry(CallingLineStatus status)
+    {
+        if (status is not CallingLineStatus.NotLinked)
+        {
+            retry?.Cancel();
+            retry = null;
+            return;
+        }
+        if (retry is not null) return;
+
+        var cancellation = retry = new CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            foreach (var delay in RetryDelays.Concat(Enumerable.Repeat(RetryDelays[^1], int.MaxValue)))
+            {
+                await Task.Delay(delay, cancellation.Token);
+                if (LineStatus is not CallingLineStatus.NotLinked) break;
+                // Called from the loop: a status other than NotLinked ends it there.
+                await RefreshStateAsync(cancellation.Token);
+            }
+        }, cancellation.Token).ContinueWith(_ =>
+        {
+            if (ReferenceEquals(retry, cancellation)) retry = null;
+        }, TaskScheduler.Default);
     }
 
     private async Task<CallingLineStatus> ConnectTransportAsync(string transportDeviceId, CancellationToken cancellationToken = default)
@@ -331,7 +370,11 @@ public sealed class PhoneLineService(
             }
 
             if (!pltDevice.IsRegistered())
+            {
+                // Only one app can hold the line. Phone Link takes it back when it is set up for calls.
+                logger.Info($"Registering for the phone line of {transportDeviceId}, which another app may have held");
                 pltDevice.RegisterApp();
+            }
 
             if (!pltDevice.IsRegistered())
             {
@@ -367,6 +410,7 @@ public sealed class PhoneLineService(
 
     private void SetLineStatus(CallingLineStatus status)
     {
+        if (status != LineStatus) logger.Info($"Phone line: {status}");
         LineStatus = status;
         LineStatusChanged?.Invoke(this, status);
     }
