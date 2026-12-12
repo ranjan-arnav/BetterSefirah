@@ -10,8 +10,8 @@
         <!-- App Identifier -->
         <ApplicationId>com.sefirah.castle</ApplicationId>
         <!-- Versions -->
-        <ApplicationDisplayVersion>3.3.6</ApplicationDisplayVersion>
-        <ApplicationVersion>19</ApplicationVersion>
+        <ApplicationDisplayVersion>3.3.8</ApplicationDisplayVersion>
+        <ApplicationVersion>21</ApplicationVersion>
         <!-- Package Publisher -->
         <ApplicationPublisher>shrimqy</ApplicationPublisher>
         <!-- Package Description -->
